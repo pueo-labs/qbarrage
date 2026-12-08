@@ -23,7 +23,7 @@ jobs:
       - name: Install QB64-PE v4.7.0-GLFW build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ make libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev libcurl4-openssl-dev zlib1g-dev
+          sudo apt-get install -y g++ make libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev libpng-dev libcurl4-openssl-dev zlib1g-dev
 
       - name: Unpack and build QB64-PE v4.7.0-GLFW in user space
         run: |
