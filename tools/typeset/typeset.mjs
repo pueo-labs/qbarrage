@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 // Tooling: Magazine listing typesetter for qbarrage.
 // Computes docs/math.md Part 2 proof codes, emits plain-text magazine
-// listings, .chk sheets, and a printable HTML issue, and cross-verifies
-// every line against the compiled BASIC PROOF.BAS binary.
+// listings, .chk sheets, and an interactive printable HTML issue, and
+// cross-verifies every line against the compiled BASIC PROOF.BAS binary.
 
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", "..");
+const ROOT = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")),
+  "..",
+  ".."
+);
 const LISTING_DIR = path.join(ROOT, "listing");
 const TARGETS = ["PROOF.BAS", "QBARRAGE.BAS"];
 
@@ -133,6 +137,14 @@ function escHtml(s) {
 }
 
 function buildHtmlMagazine(progs) {
+  const tocItems = progs
+    .map(
+      (p, idx) =>
+        `<li><a href="#listing-${idx + 1}">Listing ${idx + 1}: ${escHtml(p.name)}</a> ` +
+        `(${p.lineCount} lines, S1=<code>${p.s1}</code>, S2=<code>${p.s2}</code>)</li>`
+    )
+    .join("\n      ");
+
   const sections = progs
     .map((p, idx) => {
       const linesHtml = p.rows
@@ -144,7 +156,7 @@ function buildHtmlMagazine(progs) {
         )
         .join("\n");
       return `
-  <section class="listing-section">
+  <section class="listing-section" id="listing-${idx + 1}">
     <h2>Listing ${idx + 1}: ${escHtml(p.name)}</h2>
     <p class="meta">Lines: <strong>${p.lineCount}</strong> | Program Checksum: <strong>S1=${p.s1} S2=${p.s2}</strong> | Max width: 72 columns</p>
     <pre class="listing">${linesHtml}</pre>
@@ -162,23 +174,35 @@ function buildHtmlMagazine(progs) {
 <meta charset="utf-8">
 <title>QBARRAGE Issue #01 - Type-In Listing Edition</title>
 <style>
-  :root { --bg: #030a05; --fg: #36f56c; --mid: #1a8f40; --dim: #0d3d1c; --hi: #b5ffc8; }
-  body { background: var(--bg); color: var(--fg); font-family: "Courier New", Consolas, monospace; margin: 24px auto; max-width: 960px; line-height: 1.35; }
-  header { border: 2px solid var(--fg); padding: 18px 22px; margin-bottom: 24px; }
-  h1 { margin: 0 0 6px 0; letter-spacing: 4px; color: var(--hi); }
+  :root { --bg: #030a05; --panel: #051309; --codebg: #020804; --fg: #36f56c; --mid: #1a8f40; --dim: #0d3d1c; --hi: #b5ffc8; }
+  body.amber { --bg: #0a0601; --panel: #140c02; --codebg: #080400; --fg: #ffb010; --mid: #9e6208; --dim: #402604; --hi: #ffe28a; }
+  body.paper { --bg: #ffffff; --panel: #f6f6f4; --codebg: #fafafa; --fg: #111111; --mid: #444444; --dim: #cccccc; --hi: #000000; }
+  body { background: var(--bg); color: var(--fg); font-family: "Courier New", Consolas, monospace; margin: 24px auto; max-width: 980px; line-height: 1.35; padding: 0 14px; }
+  a { color: var(--hi); }
+  header { border: 2px solid var(--fg); padding: 18px 22px; margin-bottom: 20px; background: var(--panel); }
+  h1 { margin: 0 0 6px 0; letter-spacing: 5px; color: var(--hi); }
   h2 { border-bottom: 1px solid var(--mid); padding-bottom: 4px; color: var(--hi); }
+  h3 { margin-top: 0; color: var(--hi); }
   .lead { color: var(--hi); margin: 4px 0 0 0; }
-  .sidebar { border: 1px solid var(--mid); padding: 14px 18px; margin: 16px 0 24px 0; background: #051309; }
-  pre.listing { font-size: 12px; overflow-x: auto; border: 1px solid var(--dim); padding: 12px; background: #020804; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 18px 0; }
+  .toolbar button { background: var(--panel); color: var(--fg); border: 1px solid var(--fg); padding: 6px 12px; font-family: inherit; cursor: pointer; }
+  .toolbar button:hover { background: var(--dim); color: var(--hi); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .sidebar { border: 1px solid var(--mid); padding: 14px 18px; background: var(--panel); }
+  .proof-box input { width: 100%; box-sizing: border-box; background: var(--codebg); color: var(--hi); border: 1px solid var(--fg); padding: 8px; font-family: inherit; font-size: 13px; }
+  .proof-out { margin-top: 8px; font-size: 13px; }
+  pre.banner { margin: 10px 0 0 0; font-size: 11px; line-height: 1.15; color: var(--mid); overflow-x: auto; }
+  pre.listing { font-size: 12px; overflow-x: auto; border: 1px solid var(--dim); padding: 12px; background: var(--codebg); }
   .ln { color: var(--mid); user-select: none; }
   .chk { color: var(--hi); font-weight: bold; }
-  .card { border: 1px dashed var(--fg); padding: 10px 14px; margin: 12px 0 28px 0; }
+  .card { border: 1px dashed var(--fg); padding: 10px 14px; margin: 12px 0 28px 0; background: var(--panel); }
   .listing-section { page-break-before: always; }
   @media print {
-    body { background: #fff; color: #000; max-width: none; margin: 10mm; }
+    body, body.amber, body.paper { background: #fff; color: #000; max-width: none; margin: 10mm; }
     header, .sidebar, pre.listing, .card { background: #fff; color: #000; border-color: #000; }
-    h1, h2, .lead, .chk { color: #000; }
+    h1, h2, h3, .lead, .chk, a { color: #000; }
     .ln { color: #555; }
+    .toolbar, .proof-box { display: none; }
     pre.listing { font-size: 8.5pt; line-height: 1.2; }
   }
 </style>
@@ -186,19 +210,73 @@ function buildHtmlMagazine(progs) {
 <body>
   <header>
     <h1>Q B A R R A G E</h1>
-    <p class="lead">ISSUE #01 :: TYPE-IN MAGAZINE EDITION FOR QB64 PHOENIX EDITION (v4.7.0)</p>
+    <p class="lead">ISSUE #01 :: TYPE-IN MAGAZINE EDITION FOR QB64 PHOENIX EDITION (v4.7.0-GLFW)</p>
     <p>Two rival sysops. Two rooftops. One night skyline, and a crate of dead floppies.</p>
+    <pre class="banner">          |                          *                          |
+     [1]  |        .  .  .       (o)                            |  [2]
+    ===== |      .        .            _____                    | =====
+    |:: | |___  .   ____   .   ___    | : : |   ____    ___     | | ::|
+    |:: |_|:: |_|__|::::|__|__|:::|___| : : |__|::::|__|:::|____| | ::|</pre>
   </header>
+
+  <div class="toolbar">
+    <button type="button" onclick="document.body.className=''">P1 Green</button>
+    <button type="button" onclick="document.body.className='amber'">P3 Amber</button>
+    <button type="button" onclick="document.body.className='paper'">Paper Preview</button>
+    <button type="button" onclick="window.print()">Print Edition</button>
+  </div>
+
+  <div class="grid">
+    <div class="sidebar">
+      <h3>TABLE OF CONTENTS</h3>
+      <ul>
+      ${tocItems}
+      </ul>
+      <p>Compile: <code>qb64pe -x QBARRAGE.BAS -o qbarrage</code></p>
+    </div>
+
+    <div class="sidebar">
+      <h3>PHYSICS &amp; PROOF FORMULAS</h3>
+      <p><code>x(t) = x0 + s*v*cos(a)*t + 0.5*aw*t^2</code><br>
+      <code>y(t) = y0 + v*sin(a)*t - 0.5*g*t^2</code><br>
+      <code>g = 200 px/s^2, vmax = sqrt(640*g)</code><br>
+      <code>tan(2*a_opt) = -g / (s*aw)</code><br>
+      <code>C = sum(i * c_i) mod 251, L = n mod 16</code></p>
+    </div>
+
+    <div class="sidebar">
+      <h3>CONTROLS QUICK CARD</h3>
+      <p><strong>Arrows / WASD:</strong> Aim (Shift = fine 1)<br>
+      <strong>0-9 + Tab + Bksp:</strong> Type exact ANG/PWR<br>
+      <strong>Mouse Drag / Wheel:</strong> Direct aim &amp; power<br>
+      <strong>Space / Enter:</strong> Throw floppy<br>
+      <strong>Z / X / V:</strong> 360K / 1.44M / RAID (Arsenal)<br>
+      <strong>P / C / G / M / H:</strong> Palette / CRT / Ghost / Mute / Help</p>
+    </div>
+  </div>
+
   <div class="sidebar">
     <h3>HOW TO TYPE AND PROOFREAD</h3>
     <ol>
       <li>Type <strong>Listing 1 (PROOF.BAS)</strong> first and compile with <code>qb64pe -x PROOF.BAS -o proof</code>.</li>
-      <li>Run <code>proof --selftest</code>. It computes the code of <code>10 PRINT "SYSOP READY"</code> and must print <code>SELFTEST PASS (sample=F45)</code>.</li>
-      <li>Type <strong>Listing 2 (QBARRAGE.BAS)</strong>, then run <code>proof QBARRAGE.BAS</code> and compare every 3-hex code on the right margin plus the final <code>S1</code> and <code>S2</code> program card.</li>
-      <li>If the third hex digit disagrees, the normalized line length changed (dropped or extra character). If only the first two digits disagree, look for a wrong character or adjacent swap. If a line fails twice, retype the whole line cleanly.</li>
+      <li>Run <code>proof --selftest</code>. It checks <code>10 PRINT "SYSOP READY"</code> and must print <code>SELFTEST PASS (sample=F45)</code>.</li>
+      <li>Type <strong>Listing 2 (QBARRAGE.BAS)</strong>, then run <code>proof QBARRAGE.BAS</code> and compare every 3-hex code plus the final <code>S1</code> and <code>S2</code> program card.</li>
+      <li>If the third hex digit disagrees, line length changed (dropped or extra character). If only the first two digits disagree, look for a wrong character or adjacent swap. If a line fails twice, retype the whole line cleanly.</li>
     </ol>
   </div>
+
+  <div class="sidebar proof-box">
+    <h3>OFFLINE LINE PROOFREADER (LOCAL ONLY)</h3>
+    <input id="proofInput" type="text" value='10 PRINT "SYSOP READY"' oninput="updateProof()" placeholder="Paste or type any BASIC line to check its 3-hex proof code...">
+    <div class="proof-out" id="proofOut"></div>
+  </div>
 ${sections}
+<script>
+function isWord(a){return(a>=65&&a<=90)||(a>=48&&a<=57)||a===36||a===37||a===38||a===33||a===35;}
+function normLine(raw){let o="",inQ=false,pend=false,lastA=0;for(let i=0;i<raw.length;i++){const ch=raw[i];let a=ch.charCodeAt(0);if(a===34){inQ=!inQ;pend=false;o+=ch;lastA=a;}else if(inQ){o+=ch;lastA=a;}else if(a===32||a===9){pend=true;}else{if(a>=97&&a<=122)a-=32;if(pend&&o.length>0&&isWord(lastA)&&isWord(a))o+=" ";pend=false;o+=String.fromCharCode(a);lastA=a;}}return o;}
+function updateProof(){const raw=document.getElementById("proofInput").value;const n=normLine(raw);let c=0;for(let i=0;i<n.length;i++)c=(c+(i+1)*n.charCodeAt(i))%251;const code=c.toString(16).toUpperCase().padStart(2,"0")+(n.length%16).toString(16).toUpperCase();document.getElementById("proofOut").innerHTML="Proof code: <strong>"+code+"</strong> | Length: "+raw.length+"/72 | Normalized: <code>"+n.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</code>";}
+updateProof();
+</script>
 </body>
 </html>
 `;

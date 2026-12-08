@@ -40,6 +40,7 @@ A client that tracks `SKY` and `CRATER` lines has the exact terrain the server u
 | `SAY text` | Chat, up to 80 printable characters |
 | `HELP` | Request concise command summary (replied via `INFO` lines) |
 | `MAP` | Request a live ASCII skyline view (replied via `INFO` lines) |
+| `STATUS` | Request round, active turn, wind, score, and remaining turn clock (`INFO`) |
 | `PING` | Keepalive check (server replies `PONG`) |
 | `WATCH` | Switch to read-only spectator mode before seating (if seats are open) |
 | `QUIT` | Leave; the server replies `BYE` and closes |

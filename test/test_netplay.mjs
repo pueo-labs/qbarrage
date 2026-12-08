@@ -3,6 +3,9 @@
 // malformed-input, policy, and bot-match test suite for NETPLAY.BAS.
 
 import net from "node:net";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 
 const NETPLAY = process.argv[2];
@@ -152,9 +155,11 @@ async function testProtocolAndFuzz() {
     c1.sendRaw(iacPlusHelp);
     await c1.waitFor((l) => l.startsWith("INFO COMMANDS:"), "Telnet IAC+SB stripped -> HELP");
 
-    // Live ASCII MAP command
+    // Live ASCII MAP and STATUS commands
     c1.sendRaw("MAP\n");
     await c1.waitFor((l) => l.includes("QBARRAGE SKYLINE"), "MAP header");
+    c1.sendRaw("STATUS\n");
+    await c1.waitFor((l) => l.startsWith("INFO STATUS ROUND=1 TURN=P1 "), "STATUS info");
 
     // Chat and NAME
     c1.sendRaw("NAME Alice\n");
@@ -245,10 +250,69 @@ async function testRealBotVsTelnetMatch() {
   }
 }
 
+async function testExampleAgentVsServerAiAndKeepAlive() {
+  const port = 41994;
+  const logFile = path.join(os.tmpdir(), `qbarrage-test-${Date.now()}.log`);
+  const srv = await startServer([
+    "--serve", String(port),
+    "--seed", "1337",
+    "--win-score", "1",
+    "--vs-ai", "2",
+    "--keep-alive",
+    "--log", logFile,
+  ]);
+  try {
+    // Match 1: reference Node agent vs built-in server AI
+    await new Promise((resolve, reject) => {
+      const ag = spawn(process.execPath, ["tools/example-agent/agent.mjs", "127.0.0.1", String(port), "REF-AGENT"], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let out = "";
+      ag.stdout.on("data", (d) => (out += d.toString()));
+      ag.stderr.on("data", (d) => (out += d.toString()));
+      const t = setTimeout(() => {
+        ag.kill();
+        reject(new Error(`Reference agent timed out: ${out}`));
+      }, 15000);
+      ag.on("exit", (code) => {
+        clearTimeout(t);
+        if (code !== 0 || !out.includes("server closed: BYE")) {
+          reject(new Error(`Reference agent failed (${code}): ${out}`));
+        } else {
+          resolve();
+        }
+      });
+    });
+
+    // Verify keep-alive reset server for Match 2 by connecting a fresh client
+    await sleep(400);
+    const c = new LineClient(port);
+    try {
+      await c.connect();
+      await c.waitFor((l) => l === "HELLO qbarrage 1", "keep-alive match 2 HELLO");
+      await c.waitFor((l) => l === "SEAT 1", "keep-alive match 2 SEAT 1");
+      c.sendRaw("QUIT\n");
+    } finally {
+      c.close();
+    }
+
+    // Verify server --log wrote match events
+    const logTxt = fs.readFileSync(logFile, "utf8");
+    if (!logTxt.includes("ROUND 1") || !logTxt.includes("SHOT ") || !logTxt.includes("SCORE ")) {
+      throw new Error(`Server replay log incomplete: ${logTxt}`);
+    }
+    console.log("[ok] reference JS agent vs --vs-ai, --keep-alive reset, and --log transcript passed");
+  } finally {
+    srv.proc.kill();
+    try { fs.unlinkSync(logFile); } catch {}
+  }
+}
+
 async function main() {
   await testPolicy();
   await testProtocolAndFuzz();
   await testRealBotVsTelnetMatch();
+  await testExampleAgentVsServerAiAndKeepAlive();
   console.log("NETPLAY TESTS PASS (all suites green)");
 }
 

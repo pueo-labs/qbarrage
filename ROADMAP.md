@@ -64,3 +64,11 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 - Add GitHub Actions CI workflow (`.github/workflows/ci.yml`) on GitHub-hosted runners running `build.sh` / `build.ps1` end-to-end.
 - Record playtest notes and ask upstream QB64-PE whether `_OPENHOST` could accept an optional bind address to upgrade the loopback accept policy to a true loopback bind.
+
+## Wave 7: ergonomics, skyline atmosphere, interactive magazine, and agent arena (done)
+
+- `QBARRAGE.BAS` (still <= 72 chars/line): direct `0-9` + `Tab` + `Backspace` numeric aiming with HUD field brackets, in-game `H` quick-help overlay, destructible rooftop water towers, animated rooftop windsock, near-miss and direct-hit callouts, smart Arsenal AI, and `L` match replay transcript export.
+- `NETPLAY.BAS`: `STATUS` command, `--keep-alive` multi-match server mode, `--log` match transcript recording, and `--ansi`/`--amber` terminal client with live parabolic trajectory dot rendering.
+- `tools/example-agent/agent.mjs`: zero-dependency reference protocol v1 agent verified end-to-end against `--vs-ai` in CI.
+- `tools/typeset/typeset.mjs`: interactive offline line proofreader widget, P1 Green / P3 Amber / Paper theme switcher, and physics/controls quick cards inside `qbarrage-magazine.html`.
+

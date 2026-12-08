@@ -30,6 +30,9 @@ DIM SHARED wind AS INTEGER, curP AS INTEGER, roundNum AS INTEGER
 DIM SHARED winScore AS INTEGER, matchActive AS INTEGER
 DIM SHARED matchDone AS INTEGER, turnStart AS DOUBLE
 DIM SHARED turnTimeout AS DOUBLE, vsAiTier AS INTEGER, aiTurn AS INTEGER
+DIM SHARED keepAlive AS INTEGER, logPath AS STRING
+DIM SHARED ansiMode AS INTEGER ' 0=plain, 1=green, 2=amber
+DIM SHARED trailGrid(0 TO 61, 0 TO 13) AS _BYTE
 
 DIM SHARED slotH(1 TO MAXSLOTS) AS LONG
 DIM SHARED slotRole(1 TO MAXSLOTS) AS INTEGER ' 0=free, 1=P1, 2=P2, 3=SPEC
@@ -48,6 +51,7 @@ DIM mode AS STRING, portNum AS LONG, joinSpec AS STRING
 DIM policy AS INTEGER, botTier AS INTEGER, maxRounds AS INTEGER
 mode = "help": portNum = 4000: policy = POL_LOOPBACK
 winScore = 3: turnTimeout = 60.0#: vsAiTier = 0: botTier = 2
+keepAlive = 0: logPath = "": ansiMode = 0
 matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
 maxRounds = 0
 
@@ -88,6 +92,14 @@ DO WHILE i <= _COMMANDCOUNT
     ELSEIF arg = "--turn-timeout" AND i < _COMMANDCOUNT THEN
         i = i + 1: turnTimeout = VAL(COMMAND$(i))
         IF turnTimeout < 2.0# THEN turnTimeout = 2.0#
+    ELSEIF arg = "--keep-alive" THEN
+        keepAlive = -1
+    ELSEIF arg = "--log" AND i < _COMMANDCOUNT THEN
+        i = i + 1: logPath = COMMAND$(i)
+    ELSEIF arg = "--ansi" THEN
+        ansiMode = 1
+    ELSEIF arg = "--amber" THEN
+        ansiMode = 2
     END IF
     i = i + 1
 LOOP
@@ -109,10 +121,19 @@ SYSTEM 0
 SUB PrintUsage
     PRINT "qbarrage NETPLAY (protocol v1)"
     PRINT "Usage:"
-    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--lan|--internet]"
-    PRINT "  netplay --join host:port"
+    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--keep-alive] [--log file] [--lan|--internet]"
+    PRINT "  netplay --join host:port [--ansi|--amber]"
     PRINT "  netplay --bot  host:port [--tier 1|2|3]"
     PRINT "  netplay --test-policy"
+END SUB
+
+SUB AppendLog (lineText AS STRING)
+    IF LEN(logPath) = 0 THEN EXIT SUB
+    DIM fh AS LONG
+    fh = FREEFILE
+    OPEN logPath FOR APPEND AS #fh
+    PRINT #fh, lineText
+    CLOSE #fh
 END SUB
 
 ' --- PEER ADDRESS EXTRACTION AND ACCEPT POLICY ---
@@ -506,6 +527,7 @@ SUB StartServerRound
     aiTurn = 0
     matchActive = -1
     turnStart = TIMER
+    AppendLog "ROUND " + _TRIM$(STR$(roundNum)) + " SEED=" + _TRIM$(STR$(matchSeed)) + " WIND=" + _TRIM$(STR$(wind))
     DIM k AS INTEGER
     FOR k = 1 TO MAXSLOTS
         IF slotH(k) <> 0 THEN SendSkyState k
@@ -513,10 +535,16 @@ SUB StartServerRound
 END SUB
 
 SUB ExecuteServerShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
-    Broadcast "SHOT " + _TRIM$(STR$(seat)) + " " + _TRIM$(STR$(ang)) + " " + _TRIM$(STR$(pwr))
+    DIM shotMsg AS STRING
+    shotMsg = "SHOT " + _TRIM$(STR$(seat)) + " " + _TRIM$(STR$(ang)) + " " + _TRIM$(STR$(pwr))
+    Broadcast shotMsg
+    AppendLog shotMsg
     DIM ix AS INTEGER, iy AS INTEGER, whatS AS STRING, hitP AS INTEGER
     SimThrow seat, ang, pwr, ix, iy, whatS, hitP
-    Broadcast "IMPACT " + _TRIM$(STR$(ix)) + " " + _TRIM$(STR$(iy)) + " " + whatS
+    DIM impMsg AS STRING
+    impMsg = "IMPACT " + _TRIM$(STR$(ix)) + " " + _TRIM$(STR$(iy)) + " " + whatS
+    Broadcast impMsg
+    AppendLog impMsg
     IF whatS <> "OFF" THEN
         CarveCrater ix, iy, CRATER_R
         Broadcast "CRATER " + _TRIM$(STR$(ix)) + " " + _TRIM$(STR$(iy)) + " " + _TRIM$(STR$(CRATER_R))
@@ -527,6 +555,7 @@ SUB ExecuteServerShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
         winner = 3 - hitP
         pScore(winner) = pScore(winner) + 1
         Broadcast "SCORE " + _TRIM$(STR$(pScore(1))) + " " + _TRIM$(STR$(pScore(2)))
+        AppendLog "SCORE " + _TRIM$(STR$(pScore(1))) + " " + _TRIM$(STR$(pScore(2)))
         IF pScore(winner) >= winScore THEN
             Broadcast "INFO MATCH WINNER PLAYER " + _TRIM$(STR$(winner)) + " (" + pName(winner) + ")"
             Broadcast "BYE match complete"
@@ -589,7 +618,16 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
         CASE "PING"
             SendLine slot, "PONG"
         CASE "HELP"
-            SendLine slot, "INFO COMMANDS: NAME <text> | FIRE <0..90> <1..100> | SAY <text> | MAP | PING | WATCH | QUIT"
+            SendLine slot, "INFO COMMANDS: NAME <text> | FIRE <0..90> <1..100> | SAY <text> | MAP | STATUS | PING | WATCH | QUIT"
+        CASE "STATUS"
+            DIM remSec AS LONG
+            IF matchActive THEN
+                remSec = INT(turnTimeout - (TIMER - turnStart))
+                IF remSec < 0 THEN remSec = 0
+                SendLine slot, "INFO STATUS ROUND=" + _TRIM$(STR$(roundNum)) + " TURN=P" + _TRIM$(STR$(curP)) + " WIND=" + _TRIM$(STR$(wind)) + " SCORE=" + _TRIM$(STR$(pScore(1))) + "-" + _TRIM$(STR$(pScore(2))) + " REMAIN=" + _TRIM$(STR$(remSec)) + "s"
+            ELSE
+                SendLine slot, "INFO STATUS WAITING FOR PLAYERS"
+            END IF
         CASE "MAP"
             IF matchActive THEN SendAsciiMap slot ELSE SendLine slot, "INFO waiting for match start"
         CASE "QUIT"
@@ -826,13 +864,23 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
             END IF
         END IF
 
-        ' 6. Exit cleanly once a match ends and all clients drain
+        ' 6. Exit or reset once a match ends and all clients drain
         IF matchDone THEN
             _DELAY 0.25
             FOR k = 1 TO MAXSLOTS
                 CloseSlot k
             NEXT k
-            EXIT DO
+            IF keepAlive THEN
+                matchSeed = ((matchSeed * 73 + 1337) MOD 89999) + 10000
+                SeedPrng matchSeed
+                pScore(1) = 0: pScore(2) = 0
+                pName(1) = "SYSOP-1": pName(2) = "SYSOP-2"
+                IF vsAiTier > 0 THEN pName(2) = "BOT-T" + _TRIM$(STR$(vsAiTier))
+                roundNum = 0: matchActive = 0: matchDone = 0
+                PRINT "[keep-alive] ready for next match (SEED=" + _TRIM$(STR$(matchSeed)) + ")"
+            ELSE
+                EXIT DO
+            END IF
         END IF
 
         _LIMIT 60
@@ -942,7 +990,13 @@ SUB ProcessClientLine (lineIn AS STRING, mySeat AS INTEGER, myTurn AS INTEGER, b
         CASE "SEAT"
             mySeat = VAL(rest)
         CASE "SEED"
-            ClearSky: botTurn = 0
+            ClearSky: ClearTrailGrid: botTurn = 0
+        CASE "SHOT"
+            DIM s1 AS LONG, s2 AS LONG
+            s1 = INSTR(rest, " "): s2 = INSTR(s1 + 1, rest, " ")
+            IF s1 > 0 AND s2 > s1 THEN
+                TraceClientShot VAL(LEFT$(rest, s1 - 1)), VAL(MID$(rest, s1 + 1, s2 - s1 - 1)), VAL(MID$(rest, s2 + 1))
+            END IF
         CASE "SKY"
             DIM p1 AS LONG, p2 AS LONG, bx AS INTEGER, bw AS INTEGER, bh AS INTEGER
             p1 = INSTR(rest, " "): p2 = INSTR(p1 + 1, rest, " ")
@@ -978,10 +1032,53 @@ SUB ProcessClientLine (lineIn AS STRING, mySeat AS INTEGER, myTurn AS INTEGER, b
     END SELECT
 END SUB
 
+SUB ClearTrailGrid
+    DIM r AS INTEGER, c AS INTEGER
+    FOR c = 0 TO 61
+        FOR r = 0 TO 13
+            trailGrid(c, r) = 0
+        NEXT r
+    NEXT c
+END SUB
+
+SUB TraceClientShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
+    ClearTrailGrid
+    DIM s AS DOUBLE, x0 AS DOUBLE, y0 AS DOUBLE, v AS DOUBLE, rad AS DOUBLE
+    DIM t AS DOUBLE, nx AS DOUBLE, ny AS DOUBLE, gc AS INTEGER, gr AS INTEGER
+    IF seat = 1 THEN s = 1.0# ELSE s = -1.0#
+    x0 = pX(seat) + s * 8.0#: y0 = pY(seat) + 14.0#
+    v = VMAX * pwr / 100.0#: rad = ang * PI / 180.0#
+    t = DT
+    DO WHILE t < 10.0#
+        nx = x0 + s * v * COS(rad) * t + 0.5# * wind * t * t
+        ny = y0 + v * SIN(rad) * t - 0.5# * GRAV * t * t
+        IF nx < 0 OR nx >= SCRW OR ny < 0 THEN EXIT DO
+        gc = INT((nx - 10) / 10.0#): gr = INT(ny / 24.0#)
+        IF gc >= 0 AND gc <= 61 AND gr >= 0 AND gr <= 13 THEN
+            trailGrid(gc, gr) = 1
+        END IF
+        IF ny < SCRH THEN
+            IF sky(INT(nx), INT(ny)) > 0 THEN
+                IF gc >= 0 AND gc <= 61 AND gr >= 0 AND gr <= 13 THEN trailGrid(gc, gr) = 2
+                EXIT DO
+            END IF
+        END IF
+        t = t + DT * 2.0#
+    LOOP
+END SUB
+
 SUB PrintLocalAsciiMap
     DIM row AS INTEGER, col AS INTEGER, wx AS INTEGER, wy AS INTEGER
     DIM lineS AS STRING, ch AS STRING
-    PRINT "+--- SKYLINE (WIND=" + _TRIM$(STR$(wind)) + ") --------------------------------------+"
+    DIM cPre AS STRING, cRst AS STRING
+    IF ansiMode = 1 THEN
+        cPre = CHR$(27) + "[92m": cRst = CHR$(27) + "[0m"
+    ELSEIF ansiMode = 2 THEN
+        cPre = CHR$(27) + "[93m": cRst = CHR$(27) + "[0m"
+    ELSE
+        cPre = "": cRst = ""
+    END IF
+    PRINT cPre + "+--- SKYLINE (WIND=" + _TRIM$(STR$(wind)) + ") --------------------------------------+" + cRst
     FOR row = 13 TO 0 STEP -1
         lineS = "|"
         wy = row * 24
@@ -992,12 +1089,20 @@ SUB PrintLocalAsciiMap
                 ch = "1"
             ELSEIF ABS(wx - pX(2)) <= 6 AND ABS(wy - pY(2)) <= 14 THEN
                 ch = "2"
+            ELSEIF trailGrid(col, row) = 2 THEN
+                ch = "*"
             ELSEIF wy < SCRH THEN
-                IF sky(wx, wy) > 0 THEN ch = "#"
+                IF sky(wx, wy) > 0 THEN
+                    ch = "#"
+                ELSEIF trailGrid(col, row) = 1 THEN
+                    ch = "."
+                END IF
+            ELSEIF trailGrid(col, row) = 1 THEN
+                ch = "."
             END IF
             lineS = lineS + ch
         NEXT col
-        PRINT lineS + "|"
+        PRINT cPre + lineS + "|" + cRst
     NEXT row
-    PRINT "+--------------------------------------------------------------+"
+    PRINT cPre + "+--------------------------------------------------------------+" + cRst
 END SUB

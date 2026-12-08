@@ -22,6 +22,8 @@ DIM SHARED skyImg AS LONG, scanImg AS LONG
 DIM SHARED bCount AS INTEGER, bX(1 TO 14) AS INTEGER
 DIM SHARED bW(1 TO 14) AS INTEGER, bH(1 TO 14) AS INTEGER
 DIM SHARED antX(1 TO 14) AS INTEGER, antH(1 TO 14) AS INTEGER
+DIM SHARED wtX(1 TO 14) AS INTEGER, wtY(1 TO 14) AS INTEGER
+DIM SHARED flagX AS INTEGER, flagY AS INTEGER
 
 DIM SHARED pX(1 TO 2) AS INTEGER, pY(1 TO 2) AS INTEGER
 DIM SHARED pAng(1 TO 2) AS INTEGER, pPwr(1 TO 2) AS INTEGER
@@ -31,7 +33,10 @@ DIM SHARED pRaid(1 TO 2) AS INTEGER, pPay(1 TO 2) AS INTEGER
 DIM SHARED pArmPose(1 TO 2) AS INTEGER
 
 DIM SHARED wind AS INTEGER, curP AS INTEGER, roundNum AS INTEGER
-DIM SHARED aiTurn AS INTEGER, hitP AS INTEGER
+DIM SHARED aiTurn AS INTEGER, hitP AS INTEGER, directHit AS INTEGER
+DIM SHARED nearMiss AS INTEGER, helpOn AS INTEGER
+DIM SHARED aimField AS INTEGER, numBuf AS STRING
+DIM SHARED recN AS INTEGER, recLog(1 TO 96) AS STRING
 DIM SHARED statusMsg AS STRING, statusTick AS INTEGER
 DIM SHARED shakeT AS INTEGER, hitStop AS INTEGER
 DIM SHARED waveX AS INTEGER, waveY AS INTEGER
@@ -207,6 +212,7 @@ SUB BuildSkyline
         bCount = bCount + 1
         bX(bCount) = bx: bW(bCount) = bw: bH(bCount) = bh
         antX(bCount) = 0: antH(bCount) = 0
+        wtX(bCount) = 0: wtY(bCount) = 0
         FOR x = bx TO bx + bw - 1
             FOR y = 0 TO bh - 1
                 IF x = bx OR x = bx + bw - 1 OR y = bh - 1 THEN
@@ -243,18 +249,58 @@ SUB BuildSkyline
     pX(2) = bX(b2) + bW(b2) \ 2
     pY(2) = bH(b2)
 
-    ' Rooftop whip antennas on non-player buildings
+    ' Rooftop antennas, water towers, and central wind mast
+    flagX = 0: flagY = 0
+    DIM midB AS INTEGER: midB = bCount \ 2
     FOR i = 1 TO bCount
-        IF i <> b1 AND i <> b2 AND RandRange%(0, 99) < 55 THEN
-            antX(i) = bX(i) + bW(i) \ 2
-            antH(i) = RandRange%(16, 30)
-            FOR y = bH(i) TO bH(i) + antH(i)
-                IF y < SCRH - 35 THEN sky(antX(i), y) = 3
-            NEXT y
+        IF i <> b1 AND i <> b2 THEN
+            IF i = midB THEN
+                flagX = bX(i) + bW(i) \ 2
+                flagY = bH(i)
+            ELSEIF RandRange%(0, 99) < 42 THEN
+                antX(i) = bX(i) + bW(i) \ 2
+                antH(i) = RandRange%(16, 30)
+                FOR y = bH(i) TO bH(i) + antH(i)
+                    IF y < SCRH - 35 THEN sky(antX(i), y) = 3
+                NEXT y
+            ELSEIF bW(i) >= 48 AND RandRange%(0, 99) < 55 THEN
+                wtX(i) = bX(i) + bW(i) \ 2
+                wtY(i) = bH(i)
+                DrawWaterTowerToSky wtX(i), wtY(i)
+            END IF
         END IF
     NEXT i
 
     RedrawSkyImage 0, 0, SCRW - 1, SCRH - 1
+END SUB
+
+SUB DrawWaterTowerToSky (cx AS INTEGER, cy AS INTEGER)
+    DIM x AS INTEGER, y AS INTEGER, half AS INTEGER
+    ' Stilts + barrel + conical roof baked into destructible sky grid
+    FOR y = cy TO cy + 5
+        IF y < SCRH - 40 THEN
+            sky(cx - 5, y) = 3: sky(cx + 5, y) = 3
+        END IF
+    NEXT y
+    FOR y = cy + 6 TO cy + 16
+        IF y < SCRH - 40 THEN
+            FOR x = cx - 7 TO cx + 7
+                IF x = cx - 7 OR x = cx + 7 OR y = cy + 6 THEN
+                    sky(x, y) = 3
+                ELSE
+                    sky(x, y) = 1
+                END IF
+            NEXT x
+        END IF
+    NEXT y
+    FOR y = 0 TO 5
+        half = 8 - y
+        IF cy + 17 + y < SCRH - 40 THEN
+            FOR x = cx - half TO cx + half
+                sky(x, cy + 17 + y) = 3
+            NEXT x
+        END IF
+    NEXT y
 END SUB
 
 SUB RedrawSkyImage (x0 AS INTEGER, y0 AS INTEGER, _
@@ -299,7 +345,7 @@ SUB StartMatch
     pAng(2) = 45: pPwr(2) = 55
     pLastA(1) = 0: pLastP(1) = 0
     pLastA(2) = 0: pLastP(2) = 0
-    roundNum = 0
+    roundNum = 0: recN = 0: helpOn = 0
     SeedPrng matchSeed
     StartRound
 END SUB
@@ -322,6 +368,8 @@ SUB EnterAim
     gameState = 1
     aiDelay = 0
     mouseArmed = 0
+    aimField = 0: numBuf = ""
+    directHit = 0: nearMiss = 0
     IF aiTier > 0 AND curP = 2 THEN
         ComputeAiShot aiGoalA, aiGoalP
         aiDelay = 36
@@ -352,6 +400,21 @@ SUB LaunchFloppy (p AS INTEGER, ang AS INTEGER, _
     END IF
     IF pPay(p) = 2 AND pHeavy(p) = 0 THEN pPay(p) = 1
     IF pPay(p) = 3 AND pRaid(p) = 0 THEN pPay(p) = 1
+    IF recN < 96 THEN
+        DIM pTag AS STRING
+        IF cnt = 3 THEN
+            pTag = "RAID"
+        ELSEIF rad = 18 THEN
+            pTag = "1.44M"
+        ELSE
+            pTag = "360K"
+        END IF
+        recN = recN + 1
+        recLog(recN) = "R" + _TRIM$(STR$(roundNum)) + " P" + _
+            _TRIM$(STR$(p)) + " ANG=" + _TRIM$(STR$(ang)) + _
+            " PWR=" + _TRIM$(STR$(pwr)) + " " + pTag + _
+            " WIND=" + _TRIM$(STR$(wind))
+    END IF
 
     FOR i = 1 TO 3
         shotAct(i) = 0: trN(i) = 0
@@ -466,10 +529,18 @@ SUB WalkChord4 (idx AS INTEGER, tx AS INTEGER, ty AS INTEGER)
                 CarveCrater cx, cy, shotR(idx)
                 SpawnBoom cx, cy, shotR(idx)
                 IF h = 1 OR h = 2 THEN
-                    hitP = h
+                    hitP = h: directHit = -1
                 ELSE
                     h = BlastHitsPlayer%(cx, cy, shotR(idx))
-                    IF h > 0 THEN hitP = h
+                    IF h > 0 THEN
+                        hitP = h
+                    ELSE
+                        DIM opp AS INTEGER, md AS LONG
+                        opp = 3 - curP
+                        md = CLNG(pX(opp) - cx) * (pX(opp) - cx) + _
+                            CLNG(pY(opp) + 8 - cy) * (pY(opp) + 8 - cy)
+                        IF md <= 26 * 26 THEN nearMiss = -1
+                    END IF
                 END IF
             END IF
             EXIT SUB
@@ -664,6 +735,7 @@ SUB HandleGlobalKeys (k AS LONG)
     IF k = 99 OR k = 67 THEN scanOn = NOT scanOn
     IF k = 103 OR k = 71 THEN ghostOn = NOT ghostOn
     IF k = 109 OR k = 77 THEN muteOn = NOT muteOn
+    IF k = 104 OR k = 72 OR k = 63 THEN helpOn = NOT helpOn
     IF k = 34048 THEN
         IF _FULLSCREEN = 0 THEN
             _FULLSCREEN _SQUAREPIXELS
@@ -690,7 +762,9 @@ SUB StepTitle
             BuildSkyline
         END IF
         IF k = 13 OR k = 32 THEN StartMatch
-        IF k = 27 THEN SYSTEM 0
+        IF k = 27 THEN
+            IF helpOn THEN helpOn = 0 ELSE SYSTEM 0
+        END IF
     LOOP
     DO WHILE _MOUSEINPUT: LOOP
 END SUB
@@ -703,7 +777,15 @@ SUB StepAim
         IF pPwr(2) > aiGoalP THEN pPwr(2) = pPwr(2) - 1
         aiDelay = aiDelay - 1
         IF aiDelay <= 0 AND pAng(2) = aiGoalA AND pPwr(2) = aiGoalP THEN
-            LaunchFloppy 2, pAng(2), pPwr(2), 1
+            DIM aiPay AS INTEGER: aiPay = 1
+            IF arsenalOn THEN
+                IF pScore(2) = WINSCORE - 1 AND pRaid(2) > 0 THEN
+                    aiPay = 3
+                ELSEIF aiTurn = 1 AND pHeavy(2) > 0 THEN
+                    aiPay = 2
+                END IF
+            END IF
+            LaunchFloppy 2, pAng(2), pPwr(2), aiPay
         END IF
         DO WHILE _KEYHIT <> 0: LOOP
         DO WHILE _MOUSEINPUT: LOOP
@@ -720,6 +802,7 @@ SUB StepAim
         IF k = 0 THEN EXIT DO
         HandleGlobalKeys k
         IF k = 19200 OR k = 97 OR k = 65 THEN
+            numBuf = "": aimField = 0
             IF curP = 1 THEN
                 pAng(curP) = pAng(curP) + stp
             ELSE
@@ -727,6 +810,7 @@ SUB StepAim
             END IF
         END IF
         IF k = 19712 OR k = 100 OR k = 68 THEN
+            numBuf = "": aimField = 0
             IF curP = 1 THEN
                 pAng(curP) = pAng(curP) - stp
             ELSE
@@ -734,18 +818,35 @@ SUB StepAim
             END IF
         END IF
         IF k = 18432 OR k = 119 OR k = 87 THEN
+            numBuf = "": aimField = 1
             pPwr(curP) = pPwr(curP) + stp
         END IF
         IF k = 20480 OR k = 115 OR k = 83 THEN
+            numBuf = "": aimField = 1
             pPwr(curP) = pPwr(curP) - stp
         END IF
+        IF k = 9 THEN aimField = 1 - aimField: numBuf = ""
+        IF k = 8 AND LEN(numBuf) > 0 THEN
+            numBuf = LEFT$(numBuf, LEN(numBuf) - 1)
+            ApplyNumBuf
+        END IF
+        IF k >= 48 AND k <= 57 THEN
+            IF LEN(numBuf) < 3 THEN numBuf = numBuf + CHR$(k)
+            ApplyNumBuf
+        END IF
         IF arsenalOn THEN
-            IF k = 49 THEN pPay(curP) = 1
-            IF k = 50 AND pHeavy(curP) > 0 THEN pPay(curP) = 2
-            IF k = 51 AND pRaid(curP) > 0 THEN pPay(curP) = 3
+            IF k = 122 OR k = 90 THEN pPay(curP) = 1
+            IF (k = 120 OR k = 88) AND pHeavy(curP) > 0 THEN
+                pPay(curP) = 2
+            END IF
+            IF (k = 118 OR k = 86) AND pRaid(curP) > 0 THEN
+                pPay(curP) = 3
+            END IF
         END IF
         IF k = 13 OR k = 32 THEN fireNow = -1
-        IF k = 27 THEN gameState = 0
+        IF k = 27 THEN
+            IF helpOn THEN helpOn = 0 ELSE gameState = 0
+        END IF
     LOOP
 
     ' Smooth mouse aim & scroll-wheel power
@@ -829,7 +930,12 @@ SUB StepFlight
             winner = 3 - hitP
             pScore(winner) = pScore(winner) + 1
             pArmPose(winner) = 90
-            SetStatus "NO CARRIER ON ROOFTOP " + _TRIM$(STR$(hitP))
+            IF directHit THEN
+                SetStatus "DIRECT HIT! TRACK 0 ZEROED ON P" + _
+                    _TRIM$(STR$(hitP))
+            ELSE
+                SetStatus "NO CARRIER ON ROOFTOP " + _TRIM$(STR$(hitP))
+            END IF
             SndWin
             IF pScore(winner) >= WINSCORE THEN
                 gameState = 4: stateTimer = 180
@@ -838,7 +944,9 @@ SUB StepFlight
             END IF
         ELSE
             curP = 3 - curP
-            IF statusTick = 0 THEN
+            IF nearMiss THEN
+                SetStatus "CLOSE CALL! MODEM LED FLICKERED!"
+            ELSEIF statusTick = 0 THEN
                 SetStatus "SECTOR 0 CORRUPTED - NEXT TURN"
             END IF
             EnterAim
@@ -870,9 +978,37 @@ SUB StepMatchEnd
             matchSeed = ((matchSeed * 73 + 1337) MOD 89999) + 10000
             StartMatch
         END IF
+        IF k = 108 OR k = 76 THEN SaveMatchLog
         IF k = 27 THEN gameState = 0
     LOOP
     DO WHILE _MOUSEINPUT: LOOP
+END SUB
+
+SUB ApplyNumBuf
+    DIM v AS INTEGER
+    IF LEN(numBuf) = 0 THEN EXIT SUB
+    v = VAL(numBuf)
+    IF aimField = 0 THEN
+        IF v >= 1 AND v <= 89 THEN pAng(curP) = v
+    ELSE
+        IF v >= 1 AND v <= 100 THEN pPwr(curP) = v
+    END IF
+END SUB
+
+SUB SaveMatchLog
+    DIM fn AS STRING, fh AS LONG, i AS INTEGER
+    fn = _STARTDIR$ + "qbarrage-match-" + _TRIM$(STR$(matchSeed))
+    fn = fn + ".txt"
+    fh = FREEFILE
+    OPEN fn FOR OUTPUT AS #fh
+    PRINT #fh, "QBARRAGE MATCH LOG SEED=" + _TRIM$(STR$(matchSeed))
+    PRINT #fh, "FINAL SCORE P1=" + _TRIM$(STR$(pScore(1))) + _
+        " P2=" + _TRIM$(STR$(pScore(2)))
+    FOR i = 1 TO recN
+        PRINT #fh, recLog(i)
+    NEXT i
+    CLOSE #fh
+    SetStatus "SAVED qbarrage-match-" + _TRIM$(STR$(matchSeed)) + ".txt"
 END SUB
 
 SUB UpdateAmbience
@@ -957,18 +1093,34 @@ SUB DrawHud
     LINE (0, 0)-(SCRW - 1, 28), cBg, BF
     LINE (0, 28)-(SCRW - 1, 28), cMid
     COLOR cCore, cBg
-    s1 = "P1[" + _TRIM$(STR$(pScore(1))) + "] A:"
-    s1 = s1 + RIGHT$("0" + _TRIM$(STR$(pAng(1))), 2)
-    s1 = s1 + " P:" + RIGHT$("00" + _TRIM$(STR$(pPwr(1))), 3)
+    DIM a1 AS STRING, p1 AS STRING, a2 AS STRING, p2 AS STRING
+    a1 = RIGHT$("0" + _TRIM$(STR$(pAng(1))), 2)
+    p1 = RIGHT$("00" + _TRIM$(STR$(pPwr(1))), 3)
+    a2 = RIGHT$("0" + _TRIM$(STR$(pAng(2))), 2)
+    p2 = RIGHT$("00" + _TRIM$(STR$(pPwr(2))), 3)
+    IF gameState = 1 AND curP = 1 THEN
+        IF aimField = 0 THEN
+            a1 = "[" + a1 + "]"
+        ELSE
+            p1 = "[" + p1 + "]"
+        END IF
+    END IF
+    IF gameState = 1 AND curP = 2 AND aiTier = 0 THEN
+        IF aimField = 0 THEN
+            a2 = "[" + a2 + "]"
+        ELSE
+            p2 = "[" + p2 + "]"
+        END IF
+    END IF
+    s1 = "P1[" + _TRIM$(STR$(pScore(1))) + "] A:" + a1 + " P:" + p1
     _PRINTSTRING (6, 4), s1
 
     IF aiTier = 0 THEN modeS = "P2"
     IF aiTier = 1 THEN modeS = "300B"
     IF aiTier = 2 THEN modeS = "2400B"
     IF aiTier = 3 THEN modeS = "56K"
-    s2 = modeS + "[" + _TRIM$(STR$(pScore(2))) + "] A:"
-    s2 = s2 + RIGHT$("0" + _TRIM$(STR$(pAng(2))), 2)
-    s2 = s2 + " P:" + RIGHT$("00" + _TRIM$(STR$(pPwr(2))), 3)
+    s2 = modeS + "[" + _TRIM$(STR$(pScore(2))) + "] A:" + a2
+    s2 = s2 + " P:" + p2
     _PRINTSTRING (SCRW - LEN(s2) * 8 - 6, 4), s2
 
     ' Wind vector gauge centered under top readout
@@ -996,12 +1148,12 @@ SUB DrawHud
     LINE (0, SCRH - 16)-(SCRW - 1, SCRH - 16), cDim
     DIM payS AS STRING, foot AS STRING, lastS AS STRING
     IF arsenalOn THEN
-        IF pPay(curP) = 1 THEN payS = "[1:360K]"
+        IF pPay(curP) = 1 THEN payS = "[Z:360K]"
         IF pPay(curP) = 2 THEN
-            payS = "[2:1.44M x" + _TRIM$(STR$(pHeavy(curP))) + "]"
+            payS = "[X:1.44M x" + _TRIM$(STR$(pHeavy(curP))) + "]"
         END IF
         IF pPay(curP) = 3 THEN
-            payS = "[3:RAID x" + _TRIM$(STR$(pRaid(curP))) + "]"
+            payS = "[V:RAID x" + _TRIM$(STR$(pRaid(curP))) + "]"
         END IF
     ELSE
         payS = "[360K]"
@@ -1016,7 +1168,7 @@ SUB DrawHud
         foot = statusMsg
     ELSE
         foot = "P" + _TRIM$(STR$(curP)) + " " + payS + lastS
-        foot = foot + "  AIM:ARROWS/MOUSE  FIRE:SPACE  P:PAL"
+        foot = foot + "  0-9/TAB/ARROWS/MOUSE  SPACE:FIRE  H:HELP"
     END IF
     COLOR cMid, cBg
     _PRINTSTRING (6, SCRH - 13), LEFT$(foot, 78)
@@ -1049,7 +1201,7 @@ SUB RenderFrame
     ' Skyline bitmap
     _PUTIMAGE (ox, oy), skyImg
 
-    ' Blinking antenna beacons
+    ' Blinking antenna beacons and animated rooftop windsock
     FOR i = 1 TO bCount
         IF antH(i) > 0 AND ((frameCnt \ 20 + i) MOD 2) = 0 THEN
             DIM bx AS INTEGER, by AS INTEGER
@@ -1058,6 +1210,7 @@ SUB RenderFrame
             PSET (bx, by), cHi
         END IF
     NEXT i
+    IF flagX > 0 THEN DrawWindsock ox, oy
 
     ' Previous-shot ghost arcs
     IF ghostOn AND gameState > 0 THEN
@@ -1124,8 +1277,52 @@ SUB RenderFrame
         IF gameState = 3 THEN DrawRoundBanner
         IF gameState = 4 THEN DrawMatchEndOverlay
     END IF
+    IF helpOn THEN DrawHelpOverlay
 
     IF scanOn THEN _PUTIMAGE (0, 0), scanImg
+END SUB
+
+SUB DrawWindsock (ox AS INTEGER, oy AS INTEGER)
+    DIM fx AS INTEGER, fy AS INTEGER, wl AS INTEGER, rip AS INTEGER
+    fx = flagX + ox: fy = SCRH - 1 - flagY + oy
+    LINE (fx, fy)-(fx, fy - 18), cMid
+    wl = INT(wind * 0.25#)
+    IF wl = 0 THEN
+        LINE (fx, fy - 17)-(fx + 2, fy - 11), cCore
+    ELSE
+        rip = INT(SIN(frameCnt * 0.25#) * 2.0#)
+        LINE (fx, fy - 18)-(fx + wl, fy - 16 + rip), cHi
+        LINE (fx, fy - 14)-(fx + wl, fy - 15 + rip), cCore
+        LINE (fx + wl, fy - 16 + rip)-(fx + wl, fy - 15 + rip), cHi
+    END IF
+END SUB
+
+SUB DrawHelpOverlay
+    LINE (96, 56)-(544, 332), _RGBA32(0, 0, 0, 232), BF
+    LINE (96, 56)-(544, 332), cHi, B
+    LINE (100, 60)-(540, 328), cDim, B
+    COLOR cHi, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (228, 72), "QBARRAGE QUICK HELP"
+    COLOR cCore, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (118, 102), _
+        "ARROWS / WASD : Aim angle & power (SHIFT=fine)"
+    _PRINTSTRING (118, 122), _
+        "0-9 + TAB     : Type exact ANG or PWR directly"
+    _PRINTSTRING (118, 142), _
+        "MOUSE DRAG    : Pull aim vector, release fires"
+    _PRINTSTRING (118, 162), "SPACE / ENTER : Throw floppy disk"
+    _PRINTSTRING (118, 188), _
+        "Z / X / V     : 360K / 1.44M / RAID (Arsenal)"
+    _PRINTSTRING (118, 208), _
+        "P / C / G / M : Palette / CRT / Ghost / Mute"
+    _PRINTSTRING (118, 228), "F11 / H / ESC : Fullscreen / Help / Menu"
+    COLOR cMid, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (118, 258), _
+        "TIP: Tailwind rewards higher lobs (>45 deg)."
+    _PRINTSTRING (118, 276), _
+        "     Headwind favors flatter throws (<45 deg)."
+    COLOR cHi, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (212, 304), "PRESS [H] OR [ESC] TO CLOSE"
 END SUB
 
 SUB DrawTitleOverlay
@@ -1187,6 +1384,6 @@ SUB DrawMatchEndOverlay
     DIM scStr AS STRING
     scStr = _TRIM$(STR$(pScore(1))) + " - " + _TRIM$(STR$(pScore(2)))
     _PRINTSTRING (248, 168), "FINAL SCORE: " + scStr
-    _PRINTSTRING (186, 198), _
-        "[R/ENTER] REMATCH   [N] NEW SEED   [ESC] MENU"
+    _PRINTSTRING (156, 198), _
+        "[R] REMATCH  [N] SEED  [L] SAVE LOG  [ESC] MENU"
 END SUB

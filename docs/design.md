@@ -28,7 +28,7 @@ qbarrage preserves a strict seam between the printable offline listing and the n
   - Multi-ring soft phosphor bloom around the spinning floppy, rooftop beacons, and detonation flash using layered translucent circles.
   - Phosphor persistence trail behind the in-flight floppy plus a faint ghost arc of each player's previous throw (toggleable with `G`) so players can read wind drift and refine their aim.
 - **Living night skyline:**
-  - Deterministic building heights, widths, stepped roofs, water towers, and whip antennas with blinking status LEDs.
+  - Deterministic building heights, widths, stepped roofs, destructible rooftop water towers, whip antennas with blinking status LEDs, and a central rooftop windsock that bends and ripples with the live wind.
   - Warm lit office windows tracked on the skyline bitmap; windows caught inside a crater blast go permanently dark.
   - Background starfield and drifting wind streaks moving horizontally at speed proportional to wind acceleration `a_w`, making wind immediately legible without staring only at numbers.
 - **Expressive rooftop sysops:**
@@ -43,13 +43,13 @@ qbarrage preserves a strict seam between the printable offline listing and the n
 
 Players can mix classic numeric precision with modern direct controls seamlessly:
 
-- **Angle:** `Left`/`Right` arrows (or `A`/`D`), hold `Shift` for 1-degree fine steps, or type digits directly.
-- **Power:** `Up`/`Down` arrows (or `W`/`S`), hold `Shift` for 1-unit fine steps, or mouse wheel.
-- **Mouse aim:** move cursor to preview direction/power vector from the active rooftop; left click fires.
+- **Angle and power (numeric):** press `0`-`9` anytime during your turn to type an exact value directly, `Tab` to toggle focus between `[A]` and `[P]`, and `Backspace` to edit.
+- **Angle and power (arrows/WASD):** `Left`/`Right` (or `A`/`D`) and `Up`/`Down` (or `W`/`S`), hold `Shift` for 1-unit fine steps, or mouse wheel.
+- **Mouse aim:** drag from the active rooftop to preview direction/power vector; release fires (right-click cancels).
 - **Fire:** `Space` or `Enter`.
-- **Payload (Arsenal mode):** `1` (360K standard), `2` (1.44M heavy), `3` (RAID 3-disk burst).
-- **View and audio:** `P` (Green/Amber phosphor), `C` (scanlines), `G` (ghost trail), `M` (mute synth audio), `F11` (fullscreen).
-- **Match:** `R` (rematch), `N` (new seed), `Esc` (return to title / quit).
+- **Payload (Arsenal mode):** `Z` (360K standard), `X` (1.44M heavy), `V` (RAID 3-disk burst).
+- **View, help, and audio:** `P` (Green/Amber phosphor), `C` (scanlines), `G` (ghost trail), `M` (mute synth audio), `H` (quick-help overlay), `F11` (fullscreen).
+- **Match:** `R` (rematch), `N` (new seed), `L` (save match transcript on match end), `Esc` (close help / return to title / quit).
 
 ## Modes and payloads
 

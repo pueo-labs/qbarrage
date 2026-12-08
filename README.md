@@ -29,10 +29,10 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 ## Features
 
 - **Exact, explainable physics:** closed-form parabolic flight with wind and gravity, 4-connected zero-tunneling pixel walk, and reproducible integer disc craters ([docs/math.md](docs/math.md)).
-- **Warm phosphor CRT look:** 640x400 32-bit renderer with live-switchable P1 Green or P3 Amber palettes, optional scanlines, soft phosphor bloom, twinkling stars, drifting wind motes, destructible lit office windows, animated rooftop sysops, hit-stop, screen shake, and previous-shot ghost arcs. No neon, no magenta.
-- **Modern controls and modes:** hot-seat 2-player or vs. 3-tier built-in Sysop AI (`300 BAUD`, `2400 BAUD`, `56K`), keyboard and mouse aiming, deterministic match seeds, procedural `_SNDRAW` retro sound effects, plus Classic (`360K`) and Arsenal (`360K`, `1.44M`, `RAID`) rulesets ([docs/design.md](docs/design.md)).
-- **The type-in edition:** `QBARRAGE.BAS` and `PROOF.BAS` are formatted as a magazine listing with every line at most 72 characters, accompanied by a three-character proof code per line and a whole-program Fletcher-251 code. `PROOF.BAS` verifies your typed listing and pinpoints typos.
-- **The network chapter:** `NETPLAY.BAS`, separate from the offline type-in core, adds an authoritative plain-text TCP server (including headless `--serve`, `--vs-ai`, spectator `WATCH`, and telnet `HELP`/`MAP`) plus a graphical phosphor client ([docs/protocol.md](docs/protocol.md)).
+- **Warm phosphor CRT look:** 640x400 32-bit renderer with live-switchable P1 Green or P3 Amber palettes, optional scanlines, soft phosphor bloom, twinkling stars, drifting wind motes, destructible lit office windows, rooftop water towers, blinking antennas, an animated rooftop windsock, animated sysops, hit-stop, screen shake, off-screen apex tracker, and previous-shot ghost arcs. No neon, no magenta.
+- **Modern controls and modes:** hot-seat 2-player or vs. 3-tier built-in Sysop AI (`300 BAUD`, `2400 BAUD`, `56K`), unified numeric (`0-9` + `Tab`), arrow/WASD, and mouse drag-to-fire controls, in-game `H` quick help, deterministic match seeds, `L` match replay log export, procedural `_SNDRAW` retro sound effects, plus Classic (`360K`) and Arsenal (`360K`, `1.44M`, `RAID`) rulesets ([docs/design.md](docs/design.md)).
+- **The type-in edition:** `QBARRAGE.BAS` and `PROOF.BAS` are formatted as a magazine listing with every line at most 72 characters, accompanied by a three-character proof code per line and a whole-program Fletcher-251 code. `PROOF.BAS` verifies your typed listing and pinpoints typos; the printable HTML magazine issue also includes an offline live line proofreader and P1 Green / P3 Amber / Paper switcher.
+- **The network chapter:** `NETPLAY.BAS`, separate from the offline type-in core, adds an authoritative plain-text TCP server (including headless `--serve`, `--vs-ai`, `--keep-alive`, `--log`, spectator `WATCH`, and telnet `HELP`/`MAP`/`STATUS`), an ANSI phosphor terminal client (`--join --ansi` / `--amber`) with trajectory arc rendering, a built-in `--bot` client, and a zero-dependency reference agent in [tools/example-agent/](tools/example-agent/README.md) ([docs/protocol.md](docs/protocol.md)).
 
 ## The language rule
 
@@ -52,7 +52,8 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 ./build/qbarrage                       # offline hot-seat or versus the computer
 ./build/proof QBARRAGE.BAS             # verify proof codes on a typed listing
 ./build/netplay --serve 4000           # headless loopback-only TCP server
-./build/netplay --join 127.0.0.1:4000  # graphical phosphor client
+./build/netplay --join 127.0.0.1:4000 --ansi   # phosphor ANSI terminal client
+node tools/example-agent/agent.mjs 127.0.0.1 4000  # reference TCP agent
 telnet 127.0.0.1 4000                  # or take the other rooftop from telnet
 ```
 

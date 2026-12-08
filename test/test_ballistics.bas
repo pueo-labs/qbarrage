@@ -187,7 +187,19 @@ SUB TestIntegerCraters
         NEXT dx
     NEXT dy
     AssertTrue symOk, "integer crater is 4-way symmetric"
-    PRINT "[ok] integer crater exact count (441 px) and 4-way symmetry verified"
+
+    ' Also verify 1.44M (r=18 -> 1009 px) and RAID (r=8 -> 197 px) Gauss circle counts
+    DIM c18 AS LONG, c8 AS LONG
+    c18 = 0: c8 = 0
+    FOR dy = -18 TO 18
+        FOR dx = -18 TO 18
+            IF dx * dx + dy * dy <= 18 * 18 THEN c18 = c18 + 1
+            IF dx * dx + dy * dy <= 8 * 8 THEN c8 = c8 + 1
+        NEXT dx
+    NEXT dy
+    AssertTrue c18 = 1009, "1.44M r=18 crater clears exactly 1009 pixels (got " + _TRIM$(STR$(c18)) + ")"
+    AssertTrue c8 = 197, "RAID r=8 crater clears exactly 197 pixels (got " + _TRIM$(STR$(c8)) + ")"
+    PRINT "[ok] integer craters verified (360K=441px, 1.44M=1009px, RAID=197px, 4-way symmetric)"
 END SUB
 
 SUB TestDeterministicPrng
