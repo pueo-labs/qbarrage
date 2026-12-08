@@ -1,0 +1,23 @@
+# QB64-PE build output
+/build/
+*.exe
+/qbarrage
+/proof
+/audit
+/internal/
+*.o
+
+# Typeset listings are built, not committed
+/listing/
+*.pdf
+
+# Scratch
+/.agents/
+*.log
+*.tmp
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+*.swp
