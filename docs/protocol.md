@@ -21,7 +21,11 @@ The server is authoritative: it alone simulates throws and reports results. Clie
 | `IMPACT x y what` | Where it landed; `what` is `SKY`, `PLAYER n` or `OFF` |
 | `CRATER x y r` | Remove the skyline disc of radius r at x, y |
 | `SCORE a b` | Round scores |
+| `SEED n` | Match PRNG seed (informational, sent before `SKY`) |
+| `SPEC` | Sent instead of `SEAT n` when connected as a read-only spectator |
 | `SAY n text` | Chat from player n |
+| `INFO text` | Informational human-readable line (e.g. `HELP`, `MAP`); agents may ignore |
+| `PONG` | Reply to `PING` |
 | `ERR text` | Your last line was rejected, with a reason |
 | `BYE text` | Connection closing |
 
@@ -34,10 +38,15 @@ A client that tracks `SKY` and `CRATER` lines has the exact terrain the server u
 | `NAME text` | Display name, up to 16 printable characters |
 | `FIRE angle power` | Integers: angle 0 to 90 degrees toward the opponent, power 1 to 100 |
 | `SAY text` | Chat, up to 80 printable characters |
+| `HELP` | Request concise command summary (replied via `INFO` lines) |
+| `MAP` | Request a live ASCII skyline view (replied via `INFO` lines) |
+| `PING` | Keepalive check (server replies `PONG`) |
+| `WATCH` | Switch to read-only spectator mode before seating (if seats are open) |
 | `QUIT` | Leave; the server replies `BYE` and closes |
 
 ## Rules
 
-- Unknown commands, out-of-range numbers, lines over 120 bytes and non-printable bytes get `ERR` and are otherwise ignored. Telnet negotiation bytes (IAC sequences) are discarded.
+- Unknown commands, out-of-range numbers, lines over 120 bytes and non-printable bytes get `ERR` and are otherwise ignored. Telnet negotiation bytes (IAC sequences, `0xFF`) are discarded before line framing.
 - A player who does not fire within 60 seconds of `TURN` forfeits the turn.
-- Default host policy is loopback-only (see the README): peers whose address is not 127.0.0.1 are closed before `HELLO`.
+- Default host policy is loopback-only (see the README): peers whose address is not `127.0.0.1` or `::1` are closed before `HELLO`. `--lan` allows RFC1918 private addresses plus loopback; `--internet` accepts any peer and prints an explicit cleartext warning.
+- Spectators receive all game-state broadcasts (`SKY`, `POS`, `WIND`, `TURN`, `SHOT`, `IMPACT`, `CRATER`, `SCORE`, `SAY`, `BYE`) and may send `MAP`, `HELP`, `PING`, or `QUIT`, but `FIRE` and `SAY` return `ERR`.

@@ -1,0 +1,3 @@
+DECLARE LIBRARY
+    SUB dummy ()
+END DECLARE

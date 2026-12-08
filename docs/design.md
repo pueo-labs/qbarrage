@@ -1,0 +1,95 @@
+# Design
+
+This document captures the game feel, visual direction, audio synthesis, deterministic world generation, AI opponent, and chapter layout for qbarrage. Every feature here is built in pure QB64-PE BASIC with zero external libraries or asset files.
+
+## Architecture: magazine chapters
+
+qbarrage preserves a strict seam between the printable offline listing and the network chapter:
+
+| file | role | line limit | sockets |
+|---|---|---|---|
+| `QBARRAGE.BAS` | Type-in offline game (hot-seat and vs. AI) | <= 72 chars | forbidden |
+| `PROOF.BAS` | Magazine proofreader with known-answer test | <= 72 chars | forbidden |
+| `NETPLAY.BAS` | Authoritative TCP host, headless server, and client | none | allowed |
+| `AUDIT.BAS` | Language-rule and formatting auditor (tooling) | none | forbidden |
+| `tools/typeset/` | Magazine listing typesetter (tooling) | n/a | n/a |
+
+`QBARRAGE.BAS` stays compact and cleanly structured so a human can genuinely type it from printed pages and verify every line with `PROOF.BAS`.
+
+## Visual design: warm phosphor CRT
+
+- **Resolution:** 640x400 logical canvas rendered in 32-bit color (`_NEWIMAGE(640, 400, 32)`), double-buffered with `_DISPLAY` at 60 FPS (`_LIMIT 60`), smooth window scaling (`$RESIZE:SMOOTH`).
+- **Palettes (switchable live with `P`):**
+  - **P1 Green:** core `#33FF66`, bright `#88FFAA`, mid `#168A3B`, dim `#0A3D1A`, CRT black `#030A05`.
+  - **P3 Amber:** core `#FFB000`, bright `#FFD670`, mid `#9E6300`, dim `#3D2400`, CRT black `#0A0600`.
+  - No neon, no magenta, no rainbow gradients.
+- **CRT treatment (pure BASIC drawing):**
+  - Subtle scanlines (translucent dark horizontal bands every 2 rows, toggleable with `C`).
+  - Multi-ring soft phosphor bloom around the spinning floppy, rooftop beacons, and detonation flash using layered translucent circles.
+  - Phosphor persistence trail behind the in-flight floppy plus a faint ghost arc of each player's previous throw (toggleable with `G`) so players can read wind drift and refine their aim.
+- **Living night skyline:**
+  - Deterministic building heights, widths, stepped roofs, water towers, and whip antennas with blinking status LEDs.
+  - Warm lit office windows tracked on the skyline bitmap; windows caught inside a crater blast go permanently dark.
+  - Background starfield and drifting wind streaks moving horizontally at speed proportional to wind acceleration `a_w`, making wind immediately legible without staring only at numbers.
+- **Expressive rooftop sysops:**
+  - Procedural pixel geometry on each rooftop: glowing CRT desk, sysop silhouette, articulated aiming arm that tracks the selected elevation angle, throw animation, victory celebration, and spark shower on hit.
+- **Game feel:**
+  - 4-frame rotating 5.25-inch floppy projectile.
+  - Short hit-stop (3 frames) and decaying screen shake on impact.
+  - Expanding phosphor shockwave ring, gravity-driven spark particles, and scorched crater rims.
+  - Tasteful BBS and DOS status ticker (`CARRIER DETECTED`, `SECTOR 0 CORRUPTED`, `INSERT DISK 2`, `ABORT, RETRY, FAIL?`, `NO CARRIER`).
+
+## Controls and modern ergonomics
+
+Players can mix classic numeric precision with modern direct controls seamlessly:
+
+- **Angle:** `Left`/`Right` arrows (or `A`/`D`), hold `Shift` for 1-degree fine steps, or type digits directly.
+- **Power:** `Up`/`Down` arrows (or `W`/`S`), hold `Shift` for 1-unit fine steps, or mouse wheel.
+- **Mouse aim:** move cursor to preview direction/power vector from the active rooftop; left click fires.
+- **Fire:** `Space` or `Enter`.
+- **Payload (Arsenal mode):** `1` (360K standard), `2` (1.44M heavy), `3` (RAID 3-disk burst).
+- **View and audio:** `P` (Green/Amber phosphor), `C` (scanlines), `G` (ghost trail), `M` (mute synth audio), `F11` (fullscreen).
+- **Match:** `R` (rematch), `N` (new seed), `Esc` (return to title / quit).
+
+## Modes and payloads
+
+1. **Classic mode (default):** pure `360K` standard floppies (`r = 12` px), best of 5 (first to 3 wins). Matches protocol v1 exactly.
+2. **Arsenal mode (optional toggle):** adds tactical variety while keeping the same ballistics model:
+   - `360K` Standard Floppy: `r = 12` px, unlimited.
+   - `1.44M` Heavy Disk: `r = 18` px, 2 per match. Carves deep channels through tall towers.
+   - `RAID` 3-Disk Burst: fires 3 small disks (`r = 8` px) at `theta - 4`, `theta`, `theta + 4` degrees, 1 per match.
+
+## Deterministic match seeds
+
+Rather than relying on platform-specific `RND`, qbarrage uses a portable 32-bit Park-Miller / LCG PRNG specified in [docs/math.md](math.md). Any positive integer seed produces the exact same skyline, rooftop seats, lit windows, and round wind sequence on Windows, Linux, and macOS, across both `QBARRAGE.BAS` and `NETPLAY.BAS`.
+
+## Procedural retro audio
+
+All sound effects are generated mathematically in pure BASIC using `_SNDRAW` (sine sweeps, triangle arpeggios, and LFSR noise bursts with exponential decay envelopes):
+
+- Modem handshake chirp on round start.
+- Soft CRT tick on aim change.
+- Pitch-swept floppy launch whoosh.
+- Low-frequency thump plus filtered white-noise crackle on crater impact.
+- Descending busy tone on `NO CARRIER` defeat and bright arpeggio on round win.
+
+Audio fails gracefully (silent no-op) when muted or when no audio device is available.
+
+## Built-in sysop AI (3 tiers)
+
+The computer opponent computes an analytical solution using the wind-optimal angle formula in [docs/math.md](math.md) Section 1.4 and a closed-form power solver for target `(dx, dy)` (testing lofted angles if a tall building blocks the nominal arc). It then adds a deterministic-seed error term that shrinks each turn (`err_k = err_0 * decay^k`), creating a believable rival that visibly learns the wind:
+
+- **300 BAUD (Novice):** wide initial aim error, slower convergence.
+- **2400 BAUD (Rival):** balanced duel, dials in within 2 to 3 throws.
+- **56K (Overclocked):** tight spread and skyline obstacle lofting.
+
+## Network chapter (`NETPLAY.BAS`)
+
+`NETPLAY.BAS` implements [docs/protocol.md](protocol.md) v1 over plain ASCII TCP with:
+
+- **Loopback-only default accept policy:** verifies `_CONNECTIONADDRESS` immediately upon `_OPENCONNECTION` and drops non-loopback peers (`127.0.0.1` / `::1`) before sending `HELLO`.
+- **Explicit opt-ins:** `--lan` (RFC1918 private ranges + loopback) and `--internet` (any peer), both printing a clear notice that the OS sees the port as open and traffic is cleartext.
+- **Dedicated headless server (`--serve port`):** runs with `$CONSOLE` / text logging for automated matches, agent arenas, and telnet sessions, including optional `--vs-ai [1|2|3]` so one telnet player or AI agent can duel the built-in opponent.
+- **Telnet ergonomics:** `HELP`, `MAP` (ASCII skyline over `INFO` lines), and `PING`/`PONG` make raw telnet play genuinely fun while keeping machine-parseable protocol lines completely clean.
+- **Spectator support:** extra connections (or explicit `WATCH`) receive the live match feed as read-only observers.
+- **Graphical client (`--join host:port`):** renders the authoritative server state using the same phosphor CRT engine.

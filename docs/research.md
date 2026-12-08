@@ -25,9 +25,20 @@ In the QB64-PE runtime at commit `0ea934b` (main, Dec 7, 2026), `tcp_host_open` 
 
 ## Frame pacing
 
-`_LIMIT 60` appears in the wiki's own HTTP download example as a loop rate limiter ([_OPENCLIENT](https://qb64phoenix.com/qb64wiki/index.php/OPENCLIENT)). The game loop runs at 60 frames per second this way; the exact semantics are confirmed in Stage 3.
+`_LIMIT 60` appears in the wiki's own HTTP download example as a loop rate limiter ([_OPENCLIENT](https://qb64phoenix.com/qb64wiki/index.php/OPENCLIENT)). The game loop runs at 60 frames per second this way.
 
-## Unverified
+## Verified empirically on QB64-PE v4.7.0-GLFW
 
-- Screen modes, palette control and glow techniques in QB64-PE graphics: to be prototyped in Stage 3 before any look is promised beyond green or amber on black.
-- Whether the QB64-PE editor's auto-formatting ever changes characters inside string literals (the proof-code normalization assumes it does not).
+Tested locally against the official `v4.7.0-GLFW` release binary:
+
+- **Headless CLI builds:** `$CONSOLE:ONLY` compiles console-only binaries that print directly to stdout and return integer exit codes via `SYSTEM n`.
+- **Working directory behavior:** on startup, `_CWD$` defaults to the executable's directory, whereas `_STARTDIR$` returns the caller's working directory. CLI tools (`AUDIT.BAS`, `PROOF.BAS`, `NETPLAY.BAS`) call `CHDIR _STARTDIR$` immediately so relative file arguments resolve from the caller's directory.
+- **Argument parsing:** `_COMMANDCOUNT` and `COMMAND$(i)` split arguments including quoted strings.
+- **Directory enumeration:** `_FILES$(path)` enumerates files and subdirectories (directories end with a path separator `\` or `/`, and include `.` and `..`). Because `_FILES$` holds internal iterator state, recursive walkers collect child entries into an array before recursing.
+- **Compiler CLI:** `qb64pe -x -w <source.bas> -o <output>` builds silently from the command line without opening the IDE or compiler progress window.
+- **32-bit phosphor rendering & audio:** `_NEWIMAGE(640, 400, 32)` with `_DISPLAY`, `_RGBA32`, `_BLEND`, `$RESIZE:SMOOTH`, and `_SNDRAW` provide double-buffered true-color phosphor bloom, scanlines, and procedural sound synthesis with zero external assets.
+
+## Remaining open items
+
+- Confirm whether the QB64-PE IDE's auto-formatting ever alters characters inside string literals (the proof-code normalization assumes it does not).
+- Upstream feature inquiry: adding an optional bind address to `_OPENHOST` so loopback-only accept can become a true loopback bind.

@@ -62,7 +62,50 @@ An impact at integer pixel (xc, yc) clears every skyline pixel (x, y) with
 
     (x - xc)^2 + (y - yc)^2 <= r^2
 
-using integer arithmetic only, so the crater is exactly reproducible on every machine **[derived]**. r = 12 px for a floppy **[design]**. A player within r + 4 px of the impact is hit.
+using integer arithmetic only, so the crater is exactly reproducible on every machine **[derived]**. r = 12 px for a standard 360K floppy **[design]**. A player within r + 4 px of the impact is hit.
+
+### 1.6 Arsenal payloads **[design]**
+
+Classic mode (and protocol v1 default) uses only the `360K` standard floppy. Optional Arsenal mode adds two limited crate payloads that share the exact same closed-form ballistics:
+
+| payload | count per match | crater radius r | notes |
+|---|---|---|---|
+| `360K` | unlimited | 12 px | Standard floppy; default in all modes |
+| `1.44M` | 2 | 18 px | High-density disk; deeper trenching |
+| `RAID` | 1 | 8 px each | 3-disk burst at `theta - 4`, `theta`, `theta + 4` deg (clamped to 1..89) |
+
+### 1.7 Exact power solver for target (dx, dy) and AI learning
+
+Given a launch point `(x0, y0)`, target `(xt, yt)`, side sign `s in {+1, -1}`, horizontal target distance `dx = s (xt - x0) > 0`, height difference `dy = yt - y0`, effective tailwind `a_eff = s a_w`, and candidate elevation `theta in (0, 90)` degrees, eliminate `v t` between the two closed-form equations **[derived]**:
+
+    dx sin(theta) - dy cos(theta) = (1/2) (g cos(theta) + a_eff sin(theta)) t^2
+
+Whenever both numerator `N = dx sin(theta) - dy cos(theta) > 0` and denominator `D = g cos(theta) + a_eff sin(theta) > 0`, the exact flight time and launch speed are:
+
+    t = sqrt(2 N / D)
+    v = (dy + (1/2) g t^2) / (t sin(theta))
+    p = 100 v / v_max
+
+The built-in opponent starts from the wind-optimal angle of Section 1.4, searches lofted angles up to 80 degrees if a building blocks the path (and checks that `1 <= p <= 100`), then adds a turn-decaying perturbation **[design]**:
+
+    err_k = err_0 * decay^k
+
+with tier parameters:
+
+| tier | name | angle err_0 (deg) | power err_0 | decay per turn | obstacle loft |
+|---|---|---|---|---|---|
+| 1 | `300 BAUD` | 10.0 | 14.0 | 0.80 | no |
+| 2 | `2400 BAUD` | 6.0 | 8.0 | 0.65 | yes |
+| 3 | `56K` | 2.5 | 3.5 | 0.50 | yes |
+
+### 1.8 Deterministic PRNG for match seeds **[design]**
+
+To guarantee identical skylines, windows, and wind sequences across Windows, Linux, and macOS (independent of runtime `RND`), qbarrage uses a 32-bit LCG evaluated in 64-bit integer arithmetic (`_INTEGER64`):
+
+    state_{k+1} = (1664525 * state_k + 1013904223) mod 2^32
+    next15      = floor(state_{k+1} / 65536) mod 32768
+
+Using the upper 15 bits avoids the low-bit periodicity of power-of-two LCGs. An initial seed `seed > 0` initializes `state_0 = seed mod 2^32`.
 
 ## Part 2: proof codes for the type-in listing
 
@@ -104,4 +147,8 @@ where S1_k is the running value of S1 after line k (a Fletcher-style pair). Drop
 
 ### 2.6 Bootstrapping the proofreader
 
-`PROOF.BAS` cannot check itself before it works. So its own listing is short, has its codes printed beside every line like any other, and ends with a known-answer test: it computes the code of a fixed sample line and prints PASS only if it matches the value printed in the magazine.
+`PROOF.BAS` cannot check itself before it works. So its own listing is short, has its codes printed beside every line like any other, and includes a known-answer self-test: it computes the code of the fixed sample line
+
+    10 PRINT "SYSOP READY"
+
+whose normalized form is `10 PRINT"SYSOP READY"` (length `n = 21`, `C = 244 = 0xF4`, `L = 5 = 0x5`, proof code `F45`), and prints `SELFTEST PASS` only if it matches `F45` along with a two-line Fletcher-251 check.
