@@ -250,7 +250,7 @@ function buildHtmlMagazine(progs) {
       <strong>0-9 + Tab + Bksp:</strong> Type exact ANG/PWR<br>
       <strong>Mouse Drag / Wheel:</strong> Direct aim &amp; power<br>
       <strong>Space / Enter:</strong> Throw floppy<br>
-      <strong>Z / X / V:</strong> 360K / 1.44M / RAID (Arsenal)<br>
+      <strong>Z / X / V / B:</strong> 360K / 1.44M / RAID / ZIP skip<br>
       <strong>P / C / G / M / H:</strong> Palette / CRT / Ghost / Mute / Help</p>
     </div>
   </div>
@@ -266,15 +266,34 @@ function buildHtmlMagazine(progs) {
   </div>
 
   <div class="sidebar proof-box">
-    <h3>OFFLINE LINE PROOFREADER (LOCAL ONLY)</h3>
+    <h3>OFFLINE LINE &amp; FULL-FILE PROOFREADER (100% LOCAL)</h3>
     <input id="proofInput" type="text" value='10 PRINT "SYSOP READY"' oninput="updateProof()" placeholder="Paste or type any BASIC line to check its 3-hex proof code...">
     <div class="proof-out" id="proofOut"></div>
+    <hr style="border-color:var(--dim);margin:12px 0;">
+    <p style="margin:0 0 6px 0;">Check a whole typed file against the magazine checksum card:
+      <select id="progSel" onchange="checkWholeFile()" style="background:var(--codebg);color:var(--hi);border:1px solid var(--fg);font-family:inherit;padding:2px 6px;">
+        <option value="PROOF.BAS">PROOF.BAS</option>
+        <option value="QBARRAGE.BAS" selected>QBARRAGE.BAS</option>
+      </select>
+    </p>
+    <textarea id="fullInput" rows="4" oninput="checkWholeFile()" placeholder="Paste your typed BASIC listing here to pinpoint every mismatched line..." style="width:100%;box-sizing:border-box;background:var(--codebg);color:var(--hi);border:1px solid var(--mid);font-family:inherit;font-size:12px;padding:6px;"></textarea>
+    <div class="proof-out" id="fullOut"></div>
   </div>
 ${sections}
 <script>
+const SHEETS = ${JSON.stringify(
+  Object.fromEntries(
+    progs.map((p) => [
+      p.name,
+      { s1: p.s1, s2: p.s2, codes: p.rows.map((r) => r.code) },
+    ])
+  )
+)};
 function isWord(a){return(a>=65&&a<=90)||(a>=48&&a<=57)||a===36||a===37||a===38||a===33||a===35;}
 function normLine(raw){let o="",inQ=false,pend=false,lastA=0;for(let i=0;i<raw.length;i++){const ch=raw[i];let a=ch.charCodeAt(0);if(a===34){inQ=!inQ;pend=false;o+=ch;lastA=a;}else if(inQ){o+=ch;lastA=a;}else if(a===32||a===9){pend=true;}else{if(a>=97&&a<=122)a-=32;if(pend&&o.length>0&&isWord(lastA)&&isWord(a))o+=" ";pend=false;o+=String.fromCharCode(a);lastA=a;}}return o;}
-function updateProof(){const raw=document.getElementById("proofInput").value;const n=normLine(raw);let c=0;for(let i=0;i<n.length;i++)c=(c+(i+1)*n.charCodeAt(i))%251;const code=c.toString(16).toUpperCase().padStart(2,"0")+(n.length%16).toString(16).toUpperCase();document.getElementById("proofOut").innerHTML="Proof code: <strong>"+code+"</strong> | Length: "+raw.length+"/72 | Normalized: <code>"+n.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</code>";}
+function lineProof(raw){const n=normLine(raw);let c=0;for(let i=0;i<n.length;i++)c=(c+(i+1)*n.charCodeAt(i))%251;return{n,c,code:c.toString(16).toUpperCase().padStart(2,"0")+(n.length%16).toString(16).toUpperCase()};}
+function updateProof(){const raw=document.getElementById("proofInput").value;const p=lineProof(raw);document.getElementById("proofOut").innerHTML="Proof code: <strong>"+p.code+"</strong> | Length: "+raw.length+"/72 | Normalized: <code>"+p.n.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</code>";}
+function checkWholeFile(){const txt=document.getElementById("fullInput").value;const out=document.getElementById("fullOut");if(!txt.trim()){out.textContent="";return;}const key=document.getElementById("progSel").value;const sheet=SHEETS[key];const lines=txt.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");if(lines.length&&lines[lines.length-1]==="")lines.pop();let s1=0,s2=0,bad=[];for(let i=0;i<lines.length;i++){const p=lineProof(lines[i]);s1=(s1+p.c)%251;s2=(s2+s1)%251;if(i>=sheet.codes.length||p.code!==sheet.codes[i])bad.push("Line "+(i+1)+": got "+p.code+" want "+(sheet.codes[i]||"EOF"));}const h1=s1.toString(16).toUpperCase().padStart(2,"0"),h2=s2.toString(16).toUpperCase().padStart(2,"0");if(bad.length===0&&lines.length===sheet.codes.length&&h1===sheet.s1&&h2===sheet.s2){out.innerHTML="<strong>PASS:</strong> "+lines.length+" lines verified (S1="+h1+", S2="+h2+").";}else{out.innerHTML="<strong>MISMATCH:</strong> "+lines.length+"/"+sheet.codes.length+" lines, S1="+h1+" (want "+sheet.s1+"), S2="+h2+" (want "+sheet.s2+"). First issues: "+bad.slice(0,5).join("; ");}}
 updateProof();
 </script>
 </body>

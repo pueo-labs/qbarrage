@@ -72,3 +72,11 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - `tools/example-agent/agent.mjs`: zero-dependency reference protocol v1 agent verified end-to-end against `--vs-ai` in CI.
 - `tools/typeset/typeset.mjs`: interactive offline line proofreader widget, P1 Green / P3 Amber / Paper theme switcher, and physics/controls quick cards inside `qbarrage-magazine.html`.
 
+## Wave 8: 10/10 visual craft, ZIP skipper, arena benchmark, and collector magazine (done)
+
+- `QBARRAGE.BAS` (still <= 72 chars/line, offline): pre-baked phosphor horizon haze, parallax background city silhouette, glowing crescent moon, cross-twinkle stars, Art-Deco crown setbacks, pulsing satellite dishes, water-tower splash callouts, expressive ducking/celebrating sysops with CRT desks, detailed 5.25-inch floppies, `ZIP` elastic skipper disk (`e = 0.72`), 4-dot live physics launch preview, cooling 3-layer fireballs, floating impact popups, oscilloscope HUD (score LEDs, power bars, wind chevrons), custom block-pixel title logo with live attract mode, Match End stats card, and upgraded `_SNDRAW` synth audio.
+- `NETPLAY.BAS`: `--bench` multi-round AI arena benchmark and `--watch` phosphor ANSI spectator terminal.
+- `tools/typeset/typeset.mjs`: offline full-file diff proofreader embedded directly in `qbarrage-magazine.html`.
+- `docs/agent-guide.md`: complete guide for telnet players, spectators, benchmarks, and custom TCP agents.
+
+

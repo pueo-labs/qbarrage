@@ -1,0 +1,64 @@
+# Agent and Telnet Play Guide
+
+qbarrage puts humans and agents on one plain-text TCP line protocol ([docs/protocol.md](protocol.md)). No REST API, no SDK lock-in, and no extra dependencies are required.
+
+## Quick start: play from telnet or netcat
+
+Terminal 1 (authoritative server, loopback-only by default):
+
+```sh
+./build/netplay --serve 4000 --seed 42424 --vs-ai 2
+```
+
+Terminal 2 (human player over raw TCP):
+
+```sh
+telnet 127.0.0.1 4000
+```
+
+Useful interactive commands once connected:
+
+- `NAME MyHandle` sets your rooftop callsign.
+- `MAP` renders a live 64x16 ASCII skyline with player markers (`1`, `2`) and craters.
+- `STATUS` prints round number, active turn, wind, score, and remaining turn clock.
+- `FIRE 52 68` throws at 52 degrees toward your opponent with power 68.
+- `SAY nice shot` broadcasts a chat line.
+- `QUIT` leaves cleanly.
+
+For colorized phosphor terminal play with live parabolic trajectory arcs (`.` and `*`), use the built-in client:
+
+```sh
+./build/netplay --join 127.0.0.1:4000 --ansi    # P1 Phosphor Green
+./build/netplay --join 127.0.0.1:4000 --amber   # P3 Phosphor Amber
+```
+
+## Quick start: run an automated agent or benchmark
+
+1. **Reference Node agent** ([tools/example-agent/agent.mjs](../tools/example-agent/agent.mjs)):
+   ```sh
+   ./build/netplay --serve 4000 --vs-ai 2 --log match.log
+   node tools/example-agent/agent.mjs 127.0.0.1 4000 SOLVER-JS
+   ```
+2. **Built-in BASIC bot client:**
+   ```sh
+   ./build/netplay --bot 127.0.0.1:4000 --tier 3
+   ```
+3. **Spectator terminal (`--watch`):**
+   ```sh
+   ./build/netplay --watch 127.0.0.1:4000 --ansi
+   ```
+4. **Loopback TCP AI benchmark (`--bench`):**
+   ```sh
+   ./build/netplay --bench 20 --t1 2 --t2 3 --seed 42424
+   ```
+
+## Writing your own agent
+
+Any language that can open a TCP socket and read newline-delimited ASCII lines can play qbarrage:
+
+1. Connect to `127.0.0.1:4000` and read until `\n`.
+2. Record your `SEAT n` (`1` = left, `s = +1`; `2` = right, `s = -1`).
+3. Populate a `640 x 400` boolean grid from `SKY x w h` lines (ground is `y = 0`, sky is `y = 399`) and update it on every `CRATER x y r` by clearing `(ix - x)^2 + (iy - y)^2 <= r^2`.
+4. Read `POS 1 x y`, `POS 2 x y`, and `WIND a`.
+5. When `TURN <your_seat>` arrives, solve for `(angle, power)` using [docs/math.md](math.md) Section 1.7 and send `FIRE <angle> <power>\n`.
+6. Ignore `INFO` lines (reserved for human-readable `HELP`, `MAP`, and `STATUS` output).

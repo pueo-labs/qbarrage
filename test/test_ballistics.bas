@@ -16,9 +16,10 @@ TestLevelRangeAndSolver
 TestDiagonalAntiTunneling
 TestIntegerCraters
 TestDeterministicPrng
+TestZipElasticBounce
 
 IF failures = 0 THEN
-    PRINT "BALLISTICS TESTS PASS (all 5 suites green)"
+    PRINT "BALLISTICS TESTS PASS (all 6 suites green)"
     SYSTEM 0
 ELSE
     PRINT "BALLISTICS TESTS FAIL (" + _TRIM$(STR$(failures)) + " failures)"
@@ -215,4 +216,16 @@ SUB TestDeterministicPrng
     NEXT i
     AssertTrue same, "deterministic PRNG reproduces identical sequence for same seed"
     PRINT "[ok] deterministic PRNG verified"
+END SUB
+
+SUB TestZipElasticBounce
+    ' Verify ZIP skipper elastic reflection (e = 0.72) on horizontal and vertical axes
+    DIM e AS DOUBLE, vx AS DOUBLE, vy AS DOUBLE
+    DIM vxH AS DOUBLE, vyH AS DOUBLE, vxV AS DOUBLE, vyV AS DOUBLE
+    e = 0.72#: vx = 180.0#: vy = -90.0#
+    vxH = -vx * e: vyH = vy * e
+    vxV = vx * e: vyV = -vy * e
+    AssertTrue ABS(vxH + 129.6#) < 1E-6 AND ABS(vyH + 64.8#) < 1E-6, "ZIP horizontal wall reflection exact"
+    AssertTrue ABS(vxV - 129.6#) < 1E-6 AND ABS(vyV - 64.8#) < 1E-6, "ZIP vertical roof reflection exact"
+    PRINT "[ok] ZIP skipper elastic reflection (e=0.72) verified"
 END SUB

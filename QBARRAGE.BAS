@@ -6,7 +6,7 @@ $RESIZE:SMOOTH
 CONST SCRW = 640, SCRH = 400
 CONST GRAV = 200.0#, VMAX = 357.7708763999664#
 CONST DT = 1.0# / 60.0#, PI = 3.141592653589793#
-CONST MAXWIND = 60, WINSCORE = 3
+CONST MAXWIND = 60, WINSCORE = 3, BOUNCE_E = 0.72#
 
 DIM SHARED prng AS _INTEGER64, matchSeed AS LONG
 DIM SHARED palMode AS INTEGER, scanOn AS INTEGER
@@ -16,64 +16,74 @@ DIM SHARED cBg AS _UNSIGNED LONG, cDim AS _UNSIGNED LONG
 DIM SHARED cMid AS _UNSIGNED LONG, cCore AS _UNSIGNED LONG
 DIM SHARED cHi AS _UNSIGNED LONG, cGlow1 AS _UNSIGNED LONG
 DIM SHARED cGlow2 AS _UNSIGNED LONG, cScan AS _UNSIGNED LONG
+DIM SHARED cSil AS _UNSIGNED LONG, cSilEdge AS _UNSIGNED LONG
 
 DIM SHARED sky(0 TO 639, 0 TO 399) AS _BYTE
-DIM SHARED skyImg AS LONG, scanImg AS LONG
+DIM SHARED bgImg AS LONG, skyImg AS LONG, scanImg AS LONG
 DIM SHARED bCount AS INTEGER, bX(1 TO 14) AS INTEGER
 DIM SHARED bW(1 TO 14) AS INTEGER, bH(1 TO 14) AS INTEGER
 DIM SHARED antX(1 TO 14) AS INTEGER, antH(1 TO 14) AS INTEGER
 DIM SHARED wtX(1 TO 14) AS INTEGER, wtY(1 TO 14) AS INTEGER
+DIM SHARED wtHit(1 TO 14) AS INTEGER
+DIM SHARED dishX(1 TO 14) AS INTEGER, dishY(1 TO 14) AS INTEGER
 DIM SHARED flagX AS INTEGER, flagY AS INTEGER
 
 DIM SHARED pX(1 TO 2) AS INTEGER, pY(1 TO 2) AS INTEGER
 DIM SHARED pAng(1 TO 2) AS INTEGER, pPwr(1 TO 2) AS INTEGER
 DIM SHARED pLastA(1 TO 2) AS INTEGER, pLastP(1 TO 2) AS INTEGER
 DIM SHARED pScore(1 TO 2) AS INTEGER, pHeavy(1 TO 2) AS INTEGER
-DIM SHARED pRaid(1 TO 2) AS INTEGER, pPay(1 TO 2) AS INTEGER
-DIM SHARED pArmPose(1 TO 2) AS INTEGER
+DIM SHARED pRaid(1 TO 2) AS INTEGER, pZip(1 TO 2) AS INTEGER
+DIM SHARED pPay(1 TO 2) AS INTEGER, pArmPose(1 TO 2) AS INTEGER
+DIM SHARED statShots(1 TO 2) AS INTEGER, statDirect(1 TO 2) AS INTEGER
+DIM SHARED statBest(1 TO 2) AS INTEGER, statCraters AS INTEGER
 
 DIM SHARED wind AS INTEGER, curP AS INTEGER, roundNum AS INTEGER
 DIM SHARED aiTurn AS INTEGER, hitP AS INTEGER, directHit AS INTEGER
-DIM SHARED nearMiss AS INTEGER, helpOn AS INTEGER
-DIM SHARED aimField AS INTEGER, numBuf AS STRING
+DIM SHARED nearMiss AS INTEGER, missDist AS INTEGER, missSign AS INTEGER
+DIM SHARED helpOn AS INTEGER, aimField AS INTEGER, numBuf AS STRING
 DIM SHARED recN AS INTEGER, recLog(1 TO 96) AS STRING
 DIM SHARED statusMsg AS STRING, statusTick AS INTEGER
 DIM SHARED shakeT AS INTEGER, hitStop AS INTEGER
 DIM SHARED waveX AS INTEGER, waveY AS INTEGER
 DIM SHARED waveR AS INTEGER, waveMax AS INTEGER
+DIM SHARED boomX AS INTEGER, boomY AS INTEGER
+DIM SHARED boomT AS INTEGER, boomMaxR AS INTEGER
+DIM SHARED popTxt AS STRING, popX AS INTEGER
+DIM SHARED popY AS INTEGER, popT AS INTEGER
 
-DIM SHARED starX(1 TO 45) AS INTEGER, starY(1 TO 45) AS INTEGER
-DIM SHARED starP(1 TO 45) AS INTEGER
-DIM SHARED moteX(1 TO 32) AS DOUBLE, moteY(1 TO 32) AS DOUBLE
+DIM SHARED starX(1 TO 55) AS INTEGER, starY(1 TO 55) AS INTEGER
+DIM SHARED starP(1 TO 55) AS INTEGER, starBig(1 TO 55) AS INTEGER
+DIM SHARED moteX(1 TO 36) AS DOUBLE, moteY(1 TO 36) AS DOUBLE
 
 DIM SHARED ghX(1 TO 2, 1 TO 180) AS INTEGER
 DIM SHARED ghY(1 TO 2, 1 TO 180) AS INTEGER
 DIM SHARED ghN(1 TO 2) AS INTEGER
 
-DIM SHARED spX(1 TO 36) AS DOUBLE, spY(1 TO 36) AS DOUBLE
-DIM SHARED spVx(1 TO 36) AS DOUBLE, spVy(1 TO 36) AS DOUBLE
-DIM SHARED spLife(1 TO 36) AS INTEGER
+DIM SHARED spX(1 TO 48) AS DOUBLE, spY(1 TO 48) AS DOUBLE
+DIM SHARED spVx(1 TO 48) AS DOUBLE, spVy(1 TO 48) AS DOUBLE
+DIM SHARED spLife(1 TO 48) AS INTEGER
 
-DIM SHARED shotAct(1 TO 3) AS INTEGER
+DIM SHARED shotAct(1 TO 3) AS INTEGER, shotBnc(1 TO 3) AS INTEGER
 DIM SHARED shotX0(1 TO 3) AS DOUBLE, shotY0(1 TO 3) AS DOUBLE
-DIM SHARED shotV(1 TO 3) AS DOUBLE, shotRad(1 TO 3) AS DOUBLE
-DIM SHARED shotS(1 TO 3) AS DOUBLE, shotT(1 TO 3) AS DOUBLE
+DIM SHARED shotVx0(1 TO 3) AS DOUBLE, shotVy0(1 TO 3) AS DOUBLE
+DIM SHARED shotT(1 TO 3) AS DOUBLE
 DIM SHARED shotIx(1 TO 3) AS INTEGER, shotIy(1 TO 3) AS INTEGER
 DIM SHARED shotR(1 TO 3) AS INTEGER
-DIM SHARED trX(1 TO 3, 1 TO 24) AS INTEGER
-DIM SHARED trY(1 TO 3, 1 TO 24) AS INTEGER
+DIM SHARED trX(1 TO 3, 1 TO 26) AS INTEGER
+DIM SHARED trY(1 TO 3, 1 TO 26) AS INTEGER
 DIM SHARED trN(1 TO 3) AS INTEGER
 
 DIM SHARED frameCnt AS LONG, gameState AS INTEGER
 ' gameState: 0=TITLE, 1=AIM, 2=FLIGHT, 3=ROUND_END, 4=MATCH_END
 DIM SHARED stateTimer AS INTEGER, aiDelay AS INTEGER
 DIM SHARED aiGoalA AS INTEGER, aiGoalP AS INTEGER
-DIM SHARED mouseArmed AS INTEGER
+DIM SHARED mouseArmed AS INTEGER, demoT AS INTEGER
 
 InitDefaults
 ParseArgs
 SCREEN _NEWIMAGE(SCRW, SCRH, 32)
 _TITLE "qbarrage - rooftop floppy duel"
+bgImg = _NEWIMAGE(SCRW, SCRH, 32)
 skyImg = _NEWIMAGE(SCRW, SCRH, 32)
 scanImg = _NEWIMAGE(SCRW, SCRH, 32)
 ApplyPalette
@@ -88,6 +98,8 @@ DO
     UpdateSparks
     IF shakeT > 0 THEN shakeT = shakeT - 1
     IF statusTick > 0 THEN statusTick = statusTick - 1
+    IF boomT > 0 THEN boomT = boomT - 1
+    IF popT > 0 THEN popT = popT - 1
     IF waveR > 0 THEN
         waveR = waveR + 3
         IF waveR > waveMax THEN waveR = 0
@@ -106,11 +118,11 @@ DO
     _LIMIT 60
 LOOP
 
-' --- INITIALIZATION AND PALETTE ---
+' === PART 1: INITIALIZATION, PALETTE, AND BACKDROP ===
 
 SUB InitDefaults
     palMode = 0: scanOn = -1: ghostOn = -1: muteOn = 0
-    arsenalOn = 0: aiTier = 2
+    arsenalOn = 0: aiTier = 2: demoT = 70: curP = 1
     matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
     gameState = 0
 END SUB
@@ -132,23 +144,28 @@ END SUB
 
 SUB ApplyPalette
     IF palMode = 0 THEN
-        cBg = _RGBA32(3, 10, 5, 255)
-        cDim = _RGBA32(12, 58, 26, 255)
-        cMid = _RGBA32(24, 138, 60, 255)
-        cCore = _RGBA32(54, 245, 108, 255)
-        cHi = _RGBA32(165, 255, 190, 255)
-        cGlow1 = _RGBA32(54, 245, 108, 52)
-        cGlow2 = _RGBA32(54, 245, 108, 22)
+        cBg = _RGBA32(2, 9, 4, 255)
+        cSil = _RGBA32(5, 22, 10, 255)
+        cSilEdge = _RGBA32(9, 40, 18, 255)
+        cDim = _RGBA32(11, 56, 25, 255)
+        cMid = _RGBA32(24, 146, 62, 255)
+        cCore = _RGBA32(56, 248, 110, 255)
+        cHi = _RGBA32(182, 255, 204, 255)
+        cGlow1 = _RGBA32(56, 248, 110, 56)
+        cGlow2 = _RGBA32(56, 248, 110, 22)
     ELSE
-        cBg = _RGBA32(10, 6, 1, 255)
-        cDim = _RGBA32(64, 38, 4, 255)
-        cMid = _RGBA32(158, 98, 8, 255)
-        cCore = _RGBA32(255, 176, 16, 255)
-        cHi = _RGBA32(255, 226, 138, 255)
-        cGlow1 = _RGBA32(255, 176, 16, 52)
-        cGlow2 = _RGBA32(255, 176, 16, 22)
+        cBg = _RGBA32(9, 5, 1, 255)
+        cSil = _RGBA32(24, 14, 2, 255)
+        cSilEdge = _RGBA32(42, 24, 4, 255)
+        cDim = _RGBA32(66, 39, 4, 255)
+        cMid = _RGBA32(166, 102, 8, 255)
+        cCore = _RGBA32(255, 178, 18, 255)
+        cHi = _RGBA32(255, 232, 152, 255)
+        cGlow1 = _RGBA32(255, 178, 18, 56)
+        cGlow2 = _RGBA32(255, 178, 18, 22)
     END IF
-    cScan = _RGBA32(0, 0, 0, 56)
+    cScan = _RGBA32(0, 0, 0, 52)
+    IF bgImg < -1 THEN BuildBackdrop
     IF skyImg < -1 THEN RedrawSkyImage 0, 0, SCRW - 1, SCRH - 1
 END SUB
 
@@ -163,7 +180,60 @@ SUB BuildScanlines
     _DEST oldD
 END SUB
 
-' --- PORTABLE 32-BIT LCG PRNG (docs/math.md 1.8) ---
+SUB BuildBackdrop
+    DIM oldD AS LONG, y AS INTEGER, t AS DOUBLE
+    DIM r AS INTEGER, g AS INTEGER, b AS INTEGER
+    DIM bx AS INTEGER, bw AS INTEGER, bh AS INTEGER, k AS INTEGER
+    DIM wx AS INTEGER, wy AS INTEGER
+    oldD = _DEST
+    _DEST bgImg
+    ' Subtle warm phosphor horizon haze
+    FOR y = 0 TO SCRH - 1
+        t = (y / SCRH)
+        t = t * t
+        IF palMode = 0 THEN
+            r = 2 + INT(t * 5): g = 8 + INT(t * 20): b = 4 + INT(t * 9)
+        ELSE
+            r = 8 + INT(t * 22): g = 4 + INT(t * 13): b = 1 + INT(t * 2)
+        END IF
+        LINE (0, y)-(SCRW - 1, y), _RGBA32(r, g, b, 255)
+    NEXT y
+
+    ' Pixel crescent moon with seamless outer phosphor halo
+    DIM mx AS INTEGER, my AS INTEGER, mBg AS _UNSIGNED LONG
+    mx = 516: my = 76
+    IF palMode = 0 THEN
+        mBg = _RGBA32(2, 9, 4, 255)
+    ELSE
+        mBg = _RGBA32(9, 5, 1, 255)
+    END IF
+    GlowDisc mx, my, 11, cHi
+    GlowDisc mx + 5, my - 3, 10, mBg
+    GlowDisc mx - 2, my + 1, 22, cGlow2
+    GlowDisc mx - 2, my + 1, 14, cGlow1
+
+    ' Distant parallax background skyline silhouette
+    bx = 0
+    FOR k = 1 TO 17
+        bw = 26 + ((k * 19 + matchSeed) MOD 28)
+        bh = 105 + ((k * 47 + matchSeed * 3) MOD 155)
+        LINE (bx, SCRH - bh)-(bx + bw - 1, SCRH - 1), cSil, BF
+        LINE (bx, SCRH - bh)-(bx + bw - 1, SCRH - bh), cSilEdge
+        LINE (bx, SCRH - bh)-(bx, SCRH - 1), cSilEdge
+        FOR wy = SCRH - bh + 8 TO SCRH - 22 STEP 10
+            FOR wx = bx + 4 TO bx + bw - 6 STEP 7
+                IF ((wx * 7 + wy * 13 + k) MOD 11) < 3 THEN
+                    PSET (wx, wy), cSilEdge
+                END IF
+            NEXT wx
+        NEXT wy
+        bx = bx + bw - 2
+        IF bx >= SCRW THEN EXIT FOR
+    NEXT k
+    _DEST oldD
+END SUB
+
+' === PORTABLE 32-BIT LCG PRNG (docs/math.md 1.8) ===
 
 SUB SeedPrng (s AS LONG)
     IF s <= 0 THEN s = 1337
@@ -179,25 +249,28 @@ FUNCTION RandRange% (lo AS INTEGER, hi AS INTEGER)
     RandRange% = lo + (Next15& MOD (hi - lo + 1))
 END FUNCTION
 
-' --- SKYLINE AND AMBIENCE ---
+' === SKYLINE ARCHITECTURE AND AMBIENCE ===
 
 SUB InitAmbience
     DIM i AS INTEGER
-    FOR i = 1 TO 45
-        starX(i) = RandRange%(4, SCRW - 5)
-        starY(i) = RandRange%(26, 210)
+    FOR i = 1 TO 55
+        starX(i) = RandRange%(6, SCRW - 7)
+        starY(i) = RandRange%(32, 200)
         starP(i) = RandRange%(0, 120)
+        starBig(i) = 0
+        IF RandRange%(0, 99) < 22 THEN starBig(i) = -1
     NEXT i
-    FOR i = 1 TO 32
+    FOR i = 1 TO 36
         moteX(i) = RandRange%(0, SCRW - 1)
-        moteY(i) = RandRange%(28, 260)
+        moteY(i) = RandRange%(34, 260)
     NEXT i
 END SUB
 
 SUB BuildSkyline
     DIM x AS INTEGER, y AS INTEGER, bx AS INTEGER
     DIM bw AS INTEGER, bh AS INTEGER, i AS INTEGER
-    DIM wx AS INTEGER, wy AS INTEGER, lit AS INTEGER
+    DIM wx AS INTEGER, wy AS INTEGER, style AS INTEGER
+    DIM wStepX AS INTEGER, wStepY AS INTEGER, wW AS INTEGER
     FOR x = 0 TO SCRW - 1
         FOR y = 0 TO SCRH - 1
             sky(x, y) = 0
@@ -208,28 +281,41 @@ SUB BuildSkyline
         bw = RandRange%(44, 68)
         IF bx + bw > SCRW THEN bw = SCRW - bx
         IF SCRW - (bx + bw) < 36 THEN bw = SCRW - bx
-        bh = RandRange%(85, 225)
+        bh = RandRange%(88, 224)
         bCount = bCount + 1
         bX(bCount) = bx: bW(bCount) = bw: bH(bCount) = bh
         antX(bCount) = 0: antH(bCount) = 0
-        wtX(bCount) = 0: wtY(bCount) = 0
+        wtX(bCount) = 0: wtY(bCount) = 0: wtHit(bCount) = 0
+        dishX(bCount) = 0: dishY(bCount) = 0
+
+        style = RandRange%(0, 3)
         FOR x = bx TO bx + bw - 1
             FOR y = 0 TO bh - 1
                 IF x = bx OR x = bx + bw - 1 OR y = bh - 1 THEN
+                    sky(x, y) = 3
+                ELSEIF y = bh - 2 THEN
                     sky(x, y) = 3
                 ELSE
                     sky(x, y) = 1
                 END IF
             NEXT y
         NEXT x
-        ' Lit office windows on facade
-        FOR wy = 14 TO bh - 14 STEP 12
-            FOR wx = bx + 6 TO bx + bw - 10 STEP 10
-                lit = RandRange%(0, 99)
-                IF lit < 58 THEN
-                    FOR x = wx TO wx + 4
+
+        ' Architectural window rhythm per building style
+        IF style = 2 THEN
+            wStepX = 12: wStepY = 10: wW = 7
+        ELSEIF style = 3 THEN
+            wStepX = 9: wStepY = 14: wW = 3
+        ELSE
+            wStepX = 10: wStepY = 12: wW = 4
+        END IF
+        FOR wy = 14 TO bh - 16 STEP wStepY
+            IF style = 3 AND ((wy \ wStepY) MOD 4) = 0 THEN _CONTINUE
+            FOR wx = bx + 6 TO bx + bw - 8 - wW STEP wStepX
+                IF RandRange%(0, 99) < 56 THEN
+                    FOR x = wx TO wx + wW
                         FOR y = wy TO wy + 6
-                            IF x < bx + bw - 2 AND y < bh - 3 THEN
+                            IF x < bx + bw - 2 AND y < bh - 4 THEN
                                 sky(x, y) = 2
                             END IF
                         NEXT y
@@ -244,46 +330,73 @@ SUB BuildSkyline
     DIM b1 AS INTEGER, b2 AS INTEGER
     b1 = 2: IF b1 > bCount THEN b1 = 1
     b2 = bCount - 1: IF b2 <= b1 THEN b2 = bCount
-    pX(1) = bX(b1) + bW(b1) \ 2
-    pY(1) = bH(b1)
-    pX(2) = bX(b2) + bW(b2) \ 2
-    pY(2) = bH(b2)
+    pX(1) = bX(b1) + bW(b1) \ 2: pY(1) = bH(b1)
+    pX(2) = bX(b2) + bW(b2) \ 2: pY(2) = bH(b2)
 
-    ' Rooftop antennas, water towers, and central wind mast
+    ' Art-deco setbacks, water towers, dishes, antennas, windsock
     flagX = 0: flagY = 0
     DIM midB AS INTEGER: midB = bCount \ 2
     FOR i = 1 TO bCount
         IF i <> b1 AND i <> b2 THEN
             IF i = midB THEN
-                flagX = bX(i) + bW(i) \ 2
-                flagY = bH(i)
-            ELSEIF RandRange%(0, 99) < 42 THEN
-                antX(i) = bX(i) + bW(i) \ 2
-                antH(i) = RandRange%(16, 30)
-                FOR y = bH(i) TO bH(i) + antH(i)
-                    IF y < SCRH - 35 THEN sky(antX(i), y) = 3
-                NEXT y
-            ELSEIF bW(i) >= 48 AND RandRange%(0, 99) < 55 THEN
-                wtX(i) = bX(i) + bW(i) \ 2
-                wtY(i) = bH(i)
-                DrawWaterTowerToSky wtX(i), wtY(i)
+                flagX = bX(i) + bW(i) \ 2: flagY = bH(i)
+            ELSE
+                DIM prop AS INTEGER: prop = RandRange%(0, 99)
+                IF prop < 28 AND bH(i) < 205 AND bW(i) >= 48 THEN
+                    AddCrownSetback bX(i), bW(i), bH(i)
+                ELSEIF prop < 58 AND bW(i) >= 48 THEN
+                    wtX(i) = bX(i) + bW(i) \ 2: wtY(i) = bH(i)
+                    DrawWaterTowerToSky wtX(i), wtY(i)
+                ELSEIF prop < 78 THEN
+                    dishX(i) = bX(i) + bW(i) \ 2: dishY(i) = bH(i)
+                    DrawDishToSky dishX(i), dishY(i)
+                ELSE
+                    antX(i) = bX(i) + bW(i) \ 2
+                    antH(i) = RandRange%(18, 32)
+                    FOR y = bH(i) TO bH(i) + antH(i)
+                        IF y < SCRH - 36 THEN sky(antX(i), y) = 3
+                    NEXT y
+                END IF
             END IF
         END IF
     NEXT i
 
+    BuildBackdrop
     RedrawSkyImage 0, 0, SCRW - 1, SCRH - 1
+END SUB
+
+SUB AddCrownSetback (bx AS INTEGER, bw AS INTEGER, bh AS INTEGER)
+    DIM x AS INTEGER, y AS INTEGER, cw AS INTEGER, cx AS INTEGER
+    cw = bw - 16: cx = bx + 8
+    FOR y = bh TO bh + 14
+        IF y < SCRH - 42 THEN
+            FOR x = cx TO cx + cw - 1
+                IF x = cx OR x = cx + cw - 1 OR y = bh + 14 THEN
+                    sky(x, y) = 3
+                ELSE
+                    sky(x, y) = 1
+                END IF
+            NEXT x
+        END IF
+    NEXT y
+    FOR x = cx + 4 TO cx + cw - 6 STEP 8
+        IF bh + 8 < SCRH - 44 THEN
+            sky(x, bh + 4) = 2: sky(x + 1, bh + 4) = 2
+            sky(x, bh + 5) = 2: sky(x + 1, bh + 5) = 2
+            sky(x, bh + 6) = 2: sky(x + 1, bh + 6) = 2
+        END IF
+    NEXT x
 END SUB
 
 SUB DrawWaterTowerToSky (cx AS INTEGER, cy AS INTEGER)
     DIM x AS INTEGER, y AS INTEGER, half AS INTEGER
-    ' Stilts + barrel + conical roof baked into destructible sky grid
     FOR y = cy TO cy + 5
-        IF y < SCRH - 40 THEN
+        IF y < SCRH - 42 THEN
             sky(cx - 5, y) = 3: sky(cx + 5, y) = 3
         END IF
     NEXT y
     FOR y = cy + 6 TO cy + 16
-        IF y < SCRH - 40 THEN
+        IF y < SCRH - 42 THEN
             FOR x = cx - 7 TO cx + 7
                 IF x = cx - 7 OR x = cx + 7 OR y = cy + 6 THEN
                     sky(x, y) = 3
@@ -295,12 +408,25 @@ SUB DrawWaterTowerToSky (cx AS INTEGER, cy AS INTEGER)
     NEXT y
     FOR y = 0 TO 5
         half = 8 - y
-        IF cy + 17 + y < SCRH - 40 THEN
+        IF cy + 17 + y < SCRH - 42 THEN
             FOR x = cx - half TO cx + half
                 sky(x, cy + 17 + y) = 3
             NEXT x
         END IF
     NEXT y
+END SUB
+
+SUB DrawDishToSky (cx AS INTEGER, cy AS INTEGER)
+    DIM k AS INTEGER
+    FOR k = 0 TO 7
+        IF cy + k < SCRH - 42 THEN sky(cx, cy + k) = 3
+    NEXT k
+    FOR k = -5 TO 5
+        IF cy + 8 + ABS(k) \ 2 < SCRH - 42 THEN
+            sky(cx + k, cy + 8 + ABS(k) \ 2) = 3
+        END IF
+    NEXT k
+    IF cy + 12 < SCRH - 42 THEN sky(cx, cy + 12) = 2
 END SUB
 
 SUB RedrawSkyImage (x0 AS INTEGER, y0 AS INTEGER, _
@@ -334,17 +460,22 @@ SUB RedrawSkyImage (x0 AS INTEGER, y0 AS INTEGER, _
     _DEST oldD
 END SUB
 
-' --- MATCH AND ROUND FLOW ---
+' === PART 2: MATCH FLOW, BALLISTICS, AND 4-CONNECTED WALK ===
 
 SUB StartMatch
     pScore(1) = 0: pScore(2) = 0
     pHeavy(1) = 2: pHeavy(2) = 2
     pRaid(1) = 1: pRaid(2) = 1
+    pZip(1) = 1: pZip(2) = 1
     pPay(1) = 1: pPay(2) = 1
     pAng(1) = 45: pPwr(1) = 55
     pAng(2) = 45: pPwr(2) = 55
     pLastA(1) = 0: pLastP(1) = 0
     pLastA(2) = 0: pLastP(2) = 0
+    statShots(1) = 0: statShots(2) = 0
+    statDirect(1) = 0: statDirect(2) = 0
+    statBest(1) = 999: statBest(2) = 999
+    statCraters = 0
     roundNum = 0: recN = 0: helpOn = 0
     SeedPrng matchSeed
     StartRound
@@ -355,54 +486,70 @@ SUB StartRound
     BuildSkyline
     wind = RandRange%(-MAXWIND, MAXWIND)
     curP = ((roundNum - 1) MOD 2) + 1
-    aiTurn = 0: hitP = 0
+    aiTurn = 0: hitP = 0: boomT = 0: popT = 0
     ghN(1) = 0: ghN(2) = 0
     pArmPose(1) = 0: pArmPose(2) = 0
     IF NOT arsenalOn THEN pPay(1) = 1: pPay(2) = 1
-    SetStatus "CARRIER DETECTED - ROUND " + _TRIM$(STR$(roundNum))
+    DIM wDesc AS STRING
+    IF ABS(wind) < 12 THEN
+        wDesc = "CALM NIGHT"
+    ELSEIF ABS(wind) < 35 THEN
+        wDesc = "CROSSWIND"
+    ELSE
+        wDesc = "ROOFTOP GALE"
+    END IF
+    SetStatus "ROUND " + _TRIM$(STR$(roundNum)) + " - " + wDesc
     SndModem
     EnterAim
 END SUB
 
 SUB EnterAim
     gameState = 1
-    aiDelay = 0
-    mouseArmed = 0
+    aiDelay = 0: mouseArmed = 0
     aimField = 0: numBuf = ""
     directHit = 0: nearMiss = 0
+    missDist = 999: missSign = 0
     IF aiTier > 0 AND curP = 2 THEN
         ComputeAiShot aiGoalA, aiGoalP
-        aiDelay = 36
+        aiDelay = 34
     END IF
 END SUB
 
 SUB SetStatus (msg AS STRING)
-    statusMsg = msg
-    statusTick = 210
+    statusMsg = msg: statusTick = 220
 END SUB
 
-' --- PHYSICS, 4-CONNECTED WALK, AND CRATERS (docs/math.md) ---
+SUB SpawnPopup (wx AS INTEGER, wy AS INTEGER, msg AS STRING)
+    popX = wx: popY = wy: popTxt = msg: popT = 75
+END SUB
 
 SUB LaunchFloppy (p AS INTEGER, ang AS INTEGER, _
     pwr AS INTEGER, pay AS INTEGER)
-    DIM i AS INTEGER, cnt AS INTEGER, a AS INTEGER, rad AS INTEGER
+    DIM i AS INTEGER, cnt AS INTEGER, a AS INTEGER
+    DIM rad AS INTEGER, bnc AS INTEGER, s AS DOUBLE, v AS DOUBLE
+    DIM arad AS DOUBLE
     pLastA(p) = ang: pLastP(p) = pwr
-    pArmPose(p) = 18
-    ghN(p) = 0
-    IF pay = 3 AND pRaid(p) > 0 THEN
-        pRaid(p) = pRaid(p) - 1
-        cnt = 3: rad = 8
+    pArmPose(p) = 20: ghN(p) = 0
+    IF gameState > 0 THEN statShots(p) = statShots(p) + 1
+    bnc = 0
+    IF pay = 4 AND pZip(p) > 0 THEN
+        pZip(p) = pZip(p) - 1: cnt = 1: rad = 14: bnc = 1
+    ELSEIF pay = 3 AND pRaid(p) > 0 THEN
+        pRaid(p) = pRaid(p) - 1: cnt = 3: rad = 8
     ELSEIF pay = 2 AND pHeavy(p) > 0 THEN
-        pHeavy(p) = pHeavy(p) - 1
-        cnt = 1: rad = 18
+        pHeavy(p) = pHeavy(p) - 1: cnt = 1: rad = 18
     ELSE
         cnt = 1: rad = 12
     END IF
     IF pPay(p) = 2 AND pHeavy(p) = 0 THEN pPay(p) = 1
     IF pPay(p) = 3 AND pRaid(p) = 0 THEN pPay(p) = 1
-    IF recN < 96 THEN
+    IF pPay(p) = 4 AND pZip(p) = 0 THEN pPay(p) = 1
+
+    IF gameState > 0 AND recN < 96 THEN
         DIM pTag AS STRING
-        IF cnt = 3 THEN
+        IF bnc = 1 THEN
+            pTag = "ZIP"
+        ELSEIF cnt = 3 THEN
             pTag = "RAID"
         ELSEIF rad = 18 THEN
             pTag = "1.44M"
@@ -417,30 +564,32 @@ SUB LaunchFloppy (p AS INTEGER, ang AS INTEGER, _
     END IF
 
     FOR i = 1 TO 3
-        shotAct(i) = 0: trN(i) = 0
+        shotAct(i) = 0: trN(i) = 0: shotBnc(i) = 0
     NEXT i
+    IF p = 1 THEN s = 1.0# ELSE s = -1.0#
+    v = VMAX * pwr / 100.0#
     FOR i = 1 TO cnt
         a = ang
         IF cnt = 3 THEN a = ang + (i - 2) * 4
         IF a < 1 THEN a = 1
         IF a > 89 THEN a = 89
-        shotAct(i) = -1
-        IF p = 1 THEN shotS(i) = 1.0# ELSE shotS(i) = -1.0#
-        shotX0(i) = pX(p) + shotS(i) * 8.0#
-        shotY0(i) = pY(p) + 14.0#
-        shotV(i) = VMAX * pwr / 100.0#
-        shotRad(i) = a * PI / 180.0#
+        arad = a * PI / 180.0#
+        shotAct(i) = -1: shotBnc(i) = bnc
+        shotX0(i) = pX(p) + s * 9.0#
+        shotY0(i) = pY(p) + 15.0#
+        shotVx0(i) = s * v * COS(arad)
+        shotVy0(i) = v * SIN(arad)
         shotT(i) = 0.0#
         shotIx(i) = INT(shotX0(i) + 0.5#)
         shotIy(i) = INT(shotY0(i) + 0.5#)
         shotR(i) = rad
     NEXT i
     SndThrow
-    gameState = 2
+    IF gameState > 0 THEN gameState = 2
 END SUB
 
-FUNCTION CheckHitPixel% (ix AS INTEGER, iy AS INTEGER, rad AS INTEGER)
-    DIM q AS INTEGER, dx AS LONG, dy AS LONG, lim AS LONG
+FUNCTION CheckHitPixel% (ix AS INTEGER, iy AS INTEGER)
+    DIM q AS INTEGER
     IF ix < 0 OR ix >= SCRW OR iy < 0 THEN
         CheckHitPixel% = 3: EXIT FUNCTION
     END IF
@@ -452,12 +601,7 @@ FUNCTION CheckHitPixel% (ix AS INTEGER, iy AS INTEGER, rad AS INTEGER)
             END IF
         END IF
     NEXT q
-    IF sky(ix, iy) > 0 THEN
-        CheckHitPixel% = 4: EXIT FUNCTION
-    END IF
-    lim = (rad + 4) * (rad + 4)
-    CheckHitPixel% = 0
-    dx = 0: dy = 0: lim = lim ' silence unused warning
+    IF sky(ix, iy) > 0 THEN CheckHitPixel% = 4 ELSE CheckHitPixel% = 0
 END FUNCTION
 
 SUB CarveCrater (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
@@ -481,16 +625,30 @@ SUB CarveCrater (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
             NEXT x
         END IF
     NEXT y
+    statCraters = statCraters + 1
     RedrawSkyImage xc - rad - 2, yc - rad - 2, _
         xc + rad + 2, yc + rad + 2
+    CheckPropSplash xc, yc, rad
+END SUB
+
+SUB CheckPropSplash (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
+    DIM i AS INTEGER, dx AS LONG, dy AS LONG
+    FOR i = 1 TO bCount
+        IF wtX(i) > 0 AND wtHit(i) = 0 THEN
+            dx = wtX(i) - xc: dy = (wtY(i) + 12) - yc
+            IF dx * dx + dy * dy <= CLNG(rad + 14) * (rad + 14) THEN
+                wtHit(i) = -1
+                SpawnPopup wtX(i), wtY(i) + 26, "WATER TOWER!"
+            END IF
+        END IF
+    NEXT i
 END SUB
 
 FUNCTION BlastHitsPlayer% (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
     DIM q AS INTEGER, dx AS LONG, dy AS LONG, lim AS LONG
     lim = CLNG(rad + 4) * CLNG(rad + 4)
     FOR q = 1 TO 2
-        dx = pX(q) - xc
-        dy = (pY(q) + 8) - yc
+        dx = pX(q) - xc: dy = (pY(q) + 8) - yc
         IF dx * dx + dy * dy <= lim THEN
             BlastHitsPlayer% = q: EXIT FUNCTION
         END IF
@@ -499,12 +657,12 @@ FUNCTION BlastHitsPlayer% (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
 END FUNCTION
 
 SUB WalkChord4 (idx AS INTEGER, tx AS INTEGER, ty AS INTEGER)
-    ' Exact 4-connected DDA pixel walk (docs/math.md 1.3)
+    ' Exact 4-connected DDA pixel walk (docs/math.md 1.3 & 1.6)
     DIM cx AS INTEGER, cy AS INTEGER, dx AS LONG, dy AS LONG
-    DIM sx AS INTEGER, sy AS INTEGER
+    DIM sx AS INTEGER, sy AS INTEGER, prevX AS INTEGER, prevY AS INTEGER
     DIM tMaxX AS DOUBLE, tMaxY AS DOUBLE
     DIM tDX AS DOUBLE, tDY AS DOUBLE
-    DIM h AS INTEGER
+    DIM h AS INTEGER, stepX AS INTEGER
     cx = shotIx(idx): cy = shotIy(idx)
     dx = ABS(tx - cx): dy = ABS(ty - cy)
     IF tx > cx THEN sx = 1 ELSE sx = -1
@@ -514,33 +672,47 @@ SUB WalkChord4 (idx AS INTEGER, tx AS INTEGER, ty AS INTEGER)
     tMaxX = tDX * 0.5#: tMaxY = tDY * 0.5#
 
     DO WHILE cx <> tx OR cy <> ty
+        prevX = cx: prevY = cy
         IF tMaxX < tMaxY THEN
-            cx = cx + sx: tMaxX = tMaxX + tDX
+            cx = cx + sx: tMaxX = tMaxX + tDX: stepX = -1
         ELSE
-            cy = cy + sy: tMaxY = tMaxY + tDY
+            cy = cy + sy: tMaxY = tMaxY + tDY: stepX = 0
         END IF
-        h = CheckHitPixel%(cx, cy, shotR(idx))
+        h = CheckHitPixel%(cx, cy)
         IF h > 0 THEN
+            ' ZIP Skipper elastic bounce off skyline (docs/math.md)
+            IF h = 4 AND shotBnc(idx) > 0 THEN
+                DIM vx AS DOUBLE, vy AS DOUBLE
+                vx = shotVx0(idx) + wind * shotT(idx)
+                vy = shotVy0(idx) - GRAV * shotT(idx)
+                shotBnc(idx) = 0
+                shotX0(idx) = prevX: shotY0(idx) = prevY
+                IF stepX THEN
+                    shotVx0(idx) = -vx * BOUNCE_E
+                    shotVy0(idx) = vy * BOUNCE_E
+                ELSE
+                    shotVx0(idx) = vx * BOUNCE_E
+                    shotVy0(idx) = -vy * BOUNCE_E
+                END IF
+                shotT(idx) = 0.0#
+                shotIx(idx) = prevX: shotIy(idx) = prevY
+                SpawnSparks prevX, prevY, 16
+                SpawnPopup prevX, prevY + 14, "SKIP!"
+                SndBounce
+                EXIT SUB
+            END IF
+
             shotIx(idx) = cx: shotIy(idx) = cy
             shotAct(idx) = 0
             IF h = 3 THEN
-                SetStatus "DISK LOST IN DEEP SPACE (TRACK 81)"
+                IF gameState > 0 THEN
+                    SetStatus "DISK LOST IN DEEP SPACE (TRACK 81)"
+                END IF
             ELSE
                 CarveCrater cx, cy, shotR(idx)
                 SpawnBoom cx, cy, shotR(idx)
-                IF h = 1 OR h = 2 THEN
-                    hitP = h: directHit = -1
-                ELSE
-                    h = BlastHitsPlayer%(cx, cy, shotR(idx))
-                    IF h > 0 THEN
-                        hitP = h
-                    ELSE
-                        DIM opp AS INTEGER, md AS LONG
-                        opp = 3 - curP
-                        md = CLNG(pX(opp) - cx) * (pX(opp) - cx) + _
-                            CLNG(pY(opp) + 8 - cy) * (pY(opp) + 8 - cy)
-                        IF md <= 26 * 26 THEN nearMiss = -1
-                    END IF
+                IF gameState > 0 THEN
+                    RecordImpactTelemetry cx, cy, h, shotR(idx)
                 END IF
             END IF
             EXIT SUB
@@ -549,22 +721,58 @@ SUB WalkChord4 (idx AS INTEGER, tx AS INTEGER, ty AS INTEGER)
     shotIx(idx) = tx: shotIy(idx) = ty
 END SUB
 
-SUB SpawnBoom (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
-    DIM i AS INTEGER, ang AS DOUBLE, spd AS DOUBLE
-    shakeT = 12: hitStop = 3
-    waveX = xc: waveY = yc: waveR = 3: waveMax = rad * 2 + 12
-    FOR i = 1 TO 36
-        ang = RandRange%(0, 359) * PI / 180.0#
-        spd = 25.0# + RandRange%(0, 95)
-        spX(i) = xc: spY(i) = yc
-        spVx(i) = COS(ang) * spd
-        spVy(i) = SIN(ang) * spd
-        spLife(i) = RandRange%(16, 36)
+SUB RecordImpactTelemetry (cx AS INTEGER, cy AS INTEGER, _
+    h AS INTEGER, rad AS INTEGER)
+    IF h = 1 OR h = 2 THEN
+        hitP = h: directHit = -1
+        statDirect(curP) = statDirect(curP) + 1
+        SpawnPopup cx, cy + 16, "DIRECT HIT!"
+        EXIT SUB
+    END IF
+    h = BlastHitsPlayer%(cx, cy, rad)
+    IF h > 0 THEN
+        hitP = h
+        SpawnPopup cx, cy + 16, "SPLASH KO!"
+        EXIT SUB
+    END IF
+    DIM opp AS INTEGER, d AS INTEGER, s AS INTEGER
+    opp = 3 - curP
+    IF curP = 1 THEN s = 1 ELSE s = -1
+    d = INT(SQR(CLNG(pX(opp) - cx) * (pX(opp) - cx) + _
+        CLNG(pY(opp) + 8 - cy) * (pY(opp) + 8 - cy)))
+    IF d < missDist THEN
+        missDist = d
+        missSign = SGN(s * (cx - pX(opp)))
+    END IF
+    IF d < statBest(curP) THEN statBest(curP) = d
+    IF d <= 28 THEN nearMiss = -1
+END SUB
+
+SUB SpawnSparks (xc AS INTEGER, yc AS INTEGER, count AS INTEGER)
+    DIM i AS INTEGER, ang AS DOUBLE, spd AS DOUBLE, n AS INTEGER
+    n = 0
+    FOR i = 1 TO 48
+        IF spLife(i) <= 0 THEN
+            ang = RandRange%(0, 359) * PI / 180.0#
+            spd = 24.0# + RandRange%(0, 108)
+            spX(i) = xc: spY(i) = yc
+            spVx(i) = COS(ang) * spd: spVy(i) = SIN(ang) * spd
+            spLife(i) = RandRange%(16, 40)
+            n = n + 1
+            IF n >= count THEN EXIT FOR
+        END IF
     NEXT i
+END SUB
+
+SUB SpawnBoom (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
+    shakeT = 13: hitStop = 3
+    waveX = xc: waveY = yc: waveR = 3: waveMax = rad * 2 + 16
+    boomX = xc: boomY = yc: boomT = 22: boomMaxR = rad + 6
+    SpawnSparks xc, yc, 40
     SndBoom
 END SUB
 
-' --- BUILT-IN 3-TIER SYSOP AI (docs/math.md 1.7) ---
+' === PART 3: BUILT-IN 3-TIER SYSOP AI (docs/math.md 1.7) ===
 
 FUNCTION SolvePower# (x0 AS DOUBLE, y0 AS DOUBLE, _
     xt AS DOUBLE, yt AS DOUBLE, s AS DOUBLE, _
@@ -614,7 +822,7 @@ SUB ComputeAiShot (outA AS INTEGER, outP AS INTEGER)
     DIM optA AS DOUBLE, bestA AS DOUBLE, bestP AS DOUBLE
     DIM tryA AS DOUBLE, tryP AS DOUBLE, found AS INTEGER
     DIM x0 AS DOUBLE, y0 AS DOUBLE, xt AS DOUBLE, yt AS DOUBLE
-    x0 = pX(2) - 8.0#: y0 = pY(2) + 14.0#
+    x0 = pX(2) - 9.0#: y0 = pY(2) + 15.0#
     xt = pX(1): yt = pY(1) + 8.0#
 
     IF wind = 0 THEN
@@ -655,8 +863,7 @@ SUB ComputeAiShot (outA AS INTEGER, outP AS INTEGER)
     ELSE
         eA0 = 2.5#: eP0 = 3.5#: dec = 0.5#
     END IF
-    sc = dec ^ aiTurn
-    aiTurn = aiTurn + 1
+    sc = dec ^ aiTurn: aiTurn = aiTurn + 1
     outA = INT(bestA + ((Next15& / 16383.5#) - 1.0#) * eA0 * sc + 0.5#)
     outP = INT(bestP + ((Next15& / 16383.5#) - 1.0#) * eP0 * sc + 0.5#)
     IF outA < 5 THEN outA = 5
@@ -665,70 +872,91 @@ SUB ComputeAiShot (outA AS INTEGER, outP AS INTEGER)
     IF outP > 100 THEN outP = 100
 END SUB
 
-' --- PROCEDURAL _SNDRAW RETRO AUDIO ---
+' === PART 4: PROCEDURAL _SNDRAW RETRO SYNTH AUDIO ===
 
 SUB SndModem
     IF muteOn THEN EXIT SUB
     DIM i AS LONG, n AS LONG, f AS DOUBLE, s AS SINGLE
-    n = 9000
+    n = 9600
     FOR i = 0 TO n
-        IF i < 3000 THEN
-            f = 1200.0#
-        ELSEIF i < 6000 THEN
-            f = 2400.0#
+        IF i < 2400 THEN
+            f = 1070.0#
+        ELSEIF i < 5200 THEN
+            f = 2225.0# + SIN(i * 0.08#) * 180.0#
         ELSE
-            f = 1800.0#
+            f = 1650.0# + ((i \ 140) MOD 2) * 350.0#
         END IF
-        s = SIN(2.0# * PI * f * i / _SNDRATE) * 0.14 * (1.0# - i / n)
+        s = SIN(2.0# * PI * f * i / _SNDRATE) * 0.13 * (1.0# - i / n)
         _SNDRAW s
+    NEXT i
+END SUB
+
+SUB SndTick
+    IF muteOn OR _SNDRAWLEN > 0.08 THEN EXIT SUB
+    DIM i AS LONG, s AS SINGLE
+    FOR i = 0 TO 220
+        s = SIN(2.0# * PI * 1400.0# * i / _SNDRATE) * 0.08
+        _SNDRAW s * (1.0# - i / 220.0#)
     NEXT i
 END SUB
 
 SUB SndThrow
     IF muteOn THEN EXIT SUB
     DIM i AS LONG, n AS LONG, f AS DOUBLE, s AS SINGLE
-    n = 4800
+    n = 5200
     FOR i = 0 TO n
-        f = 320.0# + 420.0# * (i / n)
+        f = 280.0# + 480.0# * (i / n) + SIN(i * 0.04#) * 35.0#
         s = SIN(2.0# * PI * f * i / _SNDRATE) * 0.16 * (1.0# - i / n)
         _SNDRAW s
+    NEXT i
+END SUB
+
+SUB SndBounce
+    IF muteOn THEN EXIT SUB
+    DIM i AS LONG, n AS LONG, f AS DOUBLE, s AS SINGLE
+    n = 3400
+    FOR i = 0 TO n
+        f = 540.0# + 460.0# * (i / n)
+        s = SIN(2.0# * PI * f * i / _SNDRATE) * 0.18
+        _SNDRAW s * EXP(-4.0# * i / n)
     NEXT i
 END SUB
 
 SUB SndBoom
     IF muteOn THEN EXIT SUB
     DIM i AS LONG, n AS LONG, env AS DOUBLE, nz AS DOUBLE
-    DIM lfsr AS LONG, s AS SINGLE
-    n = 11000: lfsr = 21845
+    DIM lfsr AS LONG, s AS SINGLE, bassF AS DOUBLE, lp AS DOUBLE
+    n = 12800: lfsr = 21845: lp = 0.0#
     FOR i = 0 TO n
         lfsr = (lfsr * 1103515245& + 12345&) AND 32767&
         nz = (lfsr / 16383.5#) - 1.0#
-        env = EXP(-5.5# * i / n)
-        DIM bass AS DOUBLE
-        bass = SIN(2.0# * PI * 75.0# * i / _SNDRATE) * 0.45#
-        s = (nz * 0.55# + bass) * env * 0.25#
-        _SNDRAW s
+        lp = lp * 0.72# + nz * 0.28#
+        bassF = 130.0# - 98.0# * (i / n)
+        env = EXP(-4.8# * i / n)
+        s = (lp * 0.58# + SIN(2.0# * PI * bassF * i / _SNDRATE) * 0.42#)
+        _SNDRAW s * env * 0.28#
     NEXT i
 END SUB
 
 SUB SndWin
     IF muteOn THEN EXIT SUB
     DIM k AS INTEGER, i AS LONG, n AS LONG, f AS DOUBLE, s AS SINGLE
-    n = 3600
-    FOR k = 1 TO 4
+    n = 3200
+    FOR k = 1 TO 5
         IF k = 1 THEN f = 440.0#
         IF k = 2 THEN f = 554.37#
         IF k = 3 THEN f = 659.25#
         IF k = 4 THEN f = 880.0#
+        IF k = 5 THEN f = 1108.73#
         FOR i = 0 TO n
-            s = SIN(2.0# * PI * f * i / _SNDRATE) * 0.16
+            s = SIN(2.0# * PI * f * i / _SNDRATE) * 0.15
             s = s * (1.0# - i / n)
             _SNDRAW s
         NEXT i
     NEXT k
 END SUB
 
-' --- GAME STATE UPDATES ---
+' === PART 5: CONTROLS AND GAME STATE UPDATES ===
 
 SUB HandleGlobalKeys (k AS LONG)
     IF k = 112 OR k = 80 THEN palMode = 1 - palMode: ApplyPalette
@@ -746,6 +974,18 @@ SUB HandleGlobalKeys (k AS LONG)
 END SUB
 
 SUB StepTitle
+    ' Live attract-mode background floppies arcing across the skyline
+    demoT = demoT - 1
+    IF demoT <= 0 AND shotAct(1) = 0 THEN
+        DIM dp AS INTEGER, da AS INTEGER, dpw AS INTEGER
+        dp = ((frameCnt \ 120) MOD 2) + 1
+        da = 42 + (frameCnt MOD 22): dpw = 54 + (frameCnt MOD 26)
+        DIM oldMute AS INTEGER: oldMute = muteOn: muteOn = -1
+        LaunchFloppy dp, da, dpw, 1
+        muteOn = oldMute: demoT = 150
+    END IF
+    IF shotAct(1) THEN AdvanceShots
+
     DIM k AS LONG
     DO
         k = _KEYHIT
@@ -783,6 +1023,8 @@ SUB StepAim
                     aiPay = 3
                 ELSEIF aiTurn = 1 AND pHeavy(2) > 0 THEN
                     aiPay = 2
+                ELSEIF aiTurn = 2 AND pZip(2) > 0 THEN
+                    aiPay = 4
                 END IF
             END IF
             LaunchFloppy 2, pAng(2), pPwr(2), aiPay
@@ -802,7 +1044,7 @@ SUB StepAim
         IF k = 0 THEN EXIT DO
         HandleGlobalKeys k
         IF k = 19200 OR k = 97 OR k = 65 THEN
-            numBuf = "": aimField = 0
+            numBuf = "": aimField = 0: SndTick
             IF curP = 1 THEN
                 pAng(curP) = pAng(curP) + stp
             ELSE
@@ -810,7 +1052,7 @@ SUB StepAim
             END IF
         END IF
         IF k = 19712 OR k = 100 OR k = 68 THEN
-            numBuf = "": aimField = 0
+            numBuf = "": aimField = 0: SndTick
             IF curP = 1 THEN
                 pAng(curP) = pAng(curP) - stp
             ELSE
@@ -818,29 +1060,32 @@ SUB StepAim
             END IF
         END IF
         IF k = 18432 OR k = 119 OR k = 87 THEN
-            numBuf = "": aimField = 1
+            numBuf = "": aimField = 1: SndTick
             pPwr(curP) = pPwr(curP) + stp
         END IF
         IF k = 20480 OR k = 115 OR k = 83 THEN
-            numBuf = "": aimField = 1
+            numBuf = "": aimField = 1: SndTick
             pPwr(curP) = pPwr(curP) - stp
         END IF
-        IF k = 9 THEN aimField = 1 - aimField: numBuf = ""
+        IF k = 9 THEN aimField = 1 - aimField: numBuf = "": SndTick
         IF k = 8 AND LEN(numBuf) > 0 THEN
             numBuf = LEFT$(numBuf, LEN(numBuf) - 1)
-            ApplyNumBuf
+            ApplyNumBuf: SndTick
         END IF
         IF k >= 48 AND k <= 57 THEN
             IF LEN(numBuf) < 3 THEN numBuf = numBuf + CHR$(k)
-            ApplyNumBuf
+            ApplyNumBuf: SndTick
         END IF
         IF arsenalOn THEN
-            IF k = 122 OR k = 90 THEN pPay(curP) = 1
+            IF k = 122 OR k = 90 THEN pPay(curP) = 1: SndTick
             IF (k = 120 OR k = 88) AND pHeavy(curP) > 0 THEN
-                pPay(curP) = 2
+                pPay(curP) = 2: SndTick
             END IF
             IF (k = 118 OR k = 86) AND pRaid(curP) > 0 THEN
-                pPay(curP) = 3
+                pPay(curP) = 3: SndTick
+            END IF
+            IF (k = 98 OR k = 66) AND pZip(curP) > 0 THEN
+                pPay(curP) = 4: SndTick
             END IF
         END IF
         IF k = 13 OR k = 32 THEN fireNow = -1
@@ -849,7 +1094,6 @@ SUB StepAim
         END IF
     LOOP
 
-    ' Smooth mouse aim & scroll-wheel power
     DIM mx AS INTEGER, my AS INTEGER, dx AS DOUBLE, dy AS DOUBLE
     DIM s AS DOUBLE, angD AS DOUBLE, dist AS DOUBLE
     IF curP = 1 THEN s = 1.0# ELSE s = -1.0#
@@ -861,7 +1105,7 @@ SUB StepAim
         IF _MOUSEBUTTON(1) THEN
             mx = _MOUSEX: my = _MOUSEY
             dx = s * (mx - pX(curP))
-            dy = (SCRH - 1 - my) - (pY(curP) + 14)
+            dy = (SCRH - 1 - my) - (pY(curP) + 15)
             IF dx > 4.0# AND dy > 2.0# THEN
                 angD = ATN(dy / dx) * 180.0# / PI
                 dist = SQR(dx * dx + dy * dy)
@@ -880,51 +1124,51 @@ SUB StepAim
     IF pAng(curP) > 89 THEN pAng(curP) = 89
     IF pPwr(curP) < 1 THEN pPwr(curP) = 1
     IF pPwr(curP) > 100 THEN pPwr(curP) = 100
-
     IF fireNow THEN
         LaunchFloppy curP, pAng(curP), pPwr(curP), pPay(curP)
     END IF
+END SUB
+
+SUB AdvanceShots
+    DIM i AS INTEGER, j AS INTEGER, nx AS DOUBLE, ny AS DOUBLE
+    DIM tx AS INTEGER, ty AS INTEGER
+    FOR i = 1 TO 3
+        IF shotAct(i) THEN
+            shotT(i) = shotT(i) + DT
+            IF shotT(i) > 15.0# THEN shotAct(i) = 0: _CONTINUE
+            nx = shotX0(i) + shotVx0(i) * shotT(i) + _
+                0.5# * wind * shotT(i) * shotT(i)
+            ny = shotY0(i) + shotVy0(i) * shotT(i) - _
+                0.5# * GRAV * shotT(i) * shotT(i)
+            tx = INT(nx + 0.5#): ty = INT(ny + 0.5#)
+            WalkChord4 i, tx, ty
+            IF trN(i) < 26 THEN
+                trN(i) = trN(i) + 1
+                trX(i, trN(i)) = shotIx(i): trY(i, trN(i)) = shotIy(i)
+            ELSE
+                FOR j = 1 TO 25
+                    trX(i, j) = trX(i, j + 1): trY(i, j) = trY(i, j + 1)
+                NEXT j
+                trX(i, 26) = shotIx(i): trY(i, 26) = shotIy(i)
+            END IF
+            IF gameState = 2 AND i = 1 THEN
+                IF ghN(curP) < 180 THEN
+                    ghN(curP) = ghN(curP) + 1
+                    ghX(curP, ghN(curP)) = shotIx(i)
+                    ghY(curP, ghN(curP)) = shotIy(i)
+                END IF
+            END IF
+        END IF
+    NEXT i
 END SUB
 
 SUB StepFlight
     DO WHILE _KEYHIT <> 0: LOOP
     DO WHILE _MOUSEINPUT: LOOP
     IF hitStop > 0 THEN hitStop = hitStop - 1: EXIT SUB
+    AdvanceShots
 
-    DIM i AS INTEGER, anyAct AS INTEGER, nx AS DOUBLE, ny AS DOUBLE
-    DIM tx AS INTEGER, ty AS INTEGER
-    anyAct = 0
-    FOR i = 1 TO 3
-        IF shotAct(i) THEN
-            shotT(i) = shotT(i) + DT
-            IF shotT(i) > 15.0# THEN shotAct(i) = 0: _CONTINUE
-            nx = shotX0(i) + shotS(i) * shotV(i) * _
-                COS(shotRad(i)) * shotT(i)
-            nx = nx + 0.5# * wind * shotT(i) * shotT(i)
-            ny = shotY0(i) + shotV(i) * SIN(shotRad(i)) * shotT(i)
-            ny = ny - 0.5# * GRAV * shotT(i) * shotT(i)
-            tx = INT(nx + 0.5#): ty = INT(ny + 0.5#)
-            WalkChord4 i, tx, ty
-            IF trN(i) < 24 THEN
-                trN(i) = trN(i) + 1
-                trX(i, trN(i)) = shotIx(i): trY(i, trN(i)) = shotIy(i)
-            ELSE
-                DIM j AS INTEGER
-                FOR j = 1 TO 23
-                    trX(i, j) = trX(i, j + 1): trY(i, j) = trY(i, j + 1)
-                NEXT j
-                trX(i, 24) = shotIx(i): trY(i, 24) = shotIy(i)
-            END IF
-            IF i = 1 AND ghN(curP) < 180 THEN
-                ghN(curP) = ghN(curP) + 1
-                ghX(curP, ghN(curP)) = shotIx(i)
-                ghY(curP, ghN(curP)) = shotIy(i)
-            END IF
-            IF shotAct(i) THEN anyAct = -1
-        END IF
-    NEXT i
-
-    IF NOT anyAct THEN
+    IF shotAct(1) = 0 AND shotAct(2) = 0 AND shotAct(3) = 0 THEN
         IF hitP > 0 THEN
             DIM winner AS INTEGER
             winner = 3 - hitP
@@ -943,12 +1187,16 @@ SUB StepFlight
                 gameState = 3: stateTimer = 120
             END IF
         ELSE
-            curP = 3 - curP
             IF nearMiss THEN
+                SpawnPopup pX(3 - curP), pY(3 - curP) + 26, _
+                    "CLOSE! " + _TRIM$(STR$(missDist)) + "px"
                 SetStatus "CLOSE CALL! MODEM LED FLICKERED!"
-            ELSEIF statusTick = 0 THEN
-                SetStatus "SECTOR 0 CORRUPTED - NEXT TURN"
+            ELSEIF missDist < 999 THEN
+                DIM mTag AS STRING
+                IF missSign < 0 THEN mTag = "SHORT " ELSE mTag = "LONG "
+                SetStatus mTag + _TRIM$(STR$(missDist)) + "px - NEXT"
             END IF
+            curP = 3 - curP
             EnterAim
         END IF
     END IF
@@ -1013,8 +1261,8 @@ END SUB
 
 SUB UpdateAmbience
     DIM i AS INTEGER
-    FOR i = 1 TO 32
-        moteX(i) = moteX(i) + wind * 0.045#
+    FOR i = 1 TO 36
+        moteX(i) = moteX(i) + wind * 0.05#
         IF moteX(i) < 0 THEN moteX(i) = SCRW - 1
         IF moteX(i) >= SCRW THEN moteX(i) = 0
     NEXT i
@@ -1024,17 +1272,17 @@ END SUB
 
 SUB UpdateSparks
     DIM i AS INTEGER
-    FOR i = 1 TO 36
+    FOR i = 1 TO 48
         IF spLife(i) > 0 THEN
             spX(i) = spX(i) + spVx(i) * DT
             spY(i) = spY(i) + spVy(i) * DT
-            spVy(i) = spVy(i) - GRAV * 0.7# * DT
+            spVy(i) = spVy(i) - GRAV * 0.72# * DT
             spLife(i) = spLife(i) - 1
         END IF
     NEXT i
 END SUB
 
-' --- PHOSPHOR CRT RENDERING ---
+' === PART 6: PHOSPHOR CRT RENDERING AND CONSOLE HUD ===
 
 SUB GlowDisc (cx AS INTEGER, cy AS INTEGER, _
     rad AS INTEGER, col AS _UNSIGNED LONG)
@@ -1045,54 +1293,125 @@ SUB GlowDisc (cx AS INTEGER, cy AS INTEGER, _
     NEXT dy
 END SUB
 
+FUNCTION IsThreatNear% (p AS INTEGER)
+    DIM i AS INTEGER, dx AS LONG, dy AS LONG
+    FOR i = 1 TO 3
+        IF shotAct(i) THEN
+            dx = shotIx(i) - pX(p): dy = shotIy(i) - (pY(p) + 10)
+            IF dx * dx + dy * dy < 62 * 62 THEN
+                IsThreatNear% = -1: EXIT FUNCTION
+            END IF
+        END IF
+    NEXT i
+    IsThreatNear% = 0
+END FUNCTION
+
 SUB DrawSysop (p AS INTEGER, ox AS INTEGER, oy AS INTEGER)
-    DIM sx AS INTEGER, sy AS INTEGER, s AS INTEGER
-    DIM rad AS DOUBLE, ax AS INTEGER, ay AS INTEGER
+    DIM sx AS INTEGER, sy AS INTEGER, s AS INTEGER, duck AS INTEGER
+    DIM rad AS DOUBLE, ax AS INTEGER, ay AS INTEGER, bob AS INTEGER
     sx = pX(p) + ox: sy = SCRH - 1 - pY(p) + oy
     IF p = 1 THEN s = 1 ELSE s = -1
-    ' Glowing CRT terminal beside sysop
-    LINE (sx - s * 11, sy - 7)-(sx - s * 5, sy - 1), cMid, BF
-    LINE (sx - s * 10, sy - 6)-(sx - s * 6, sy - 3), cHi, BF
-    IF hitP = p THEN EXIT SUB
-    ' Legs, torso, head
-    LINE (sx - 2, sy - 5)-(sx - 2, sy - 1), cCore
-    LINE (sx + 2, sy - 5)-(sx + 2, sy - 1), cCore
-    LINE (sx - 3, sy - 11)-(sx + 3, sy - 6), cCore, BF
-    GlowDisc sx, sy - 14, 3, cCore
-    CIRCLE (sx, sy - 14), 3, cHi
-    ' Articulated throwing arm
-    IF pArmPose(p) > 25 THEN
-        LINE (sx - 3, sy - 10)-(sx - 7, sy - 17), cHi
-        LINE (sx + 3, sy - 10)-(sx + 7, sy - 17), cHi
+
+    ' Rooftop CRT workstation + blinking modem LEDs
+    LINE (sx - s * 15, sy - 9)-(sx - s * 6, sy - 1), cMid, BF
+    LINE (sx - s * 14, sy - 8)-(sx - s * 7, sy - 4), cBg, BF
+    LINE (sx - s * 13, sy - 7)-(sx - s * 8, sy - 7), cCore
+    IF ((frameCnt \ 12 + p) MOD 2) = 0 THEN
+        PSET (sx - s * 12, sy - 5), cHi
+    END IF
+    PSET (sx - s * 14, sy - 2), cHi
+    IF ((frameCnt \ 7) MOD 2) = 0 THEN PSET (sx - s * 12, sy - 2), cCore
+
+    IF hitP = p THEN
+        COLOR cHi, _RGBA32(0, 0, 0, 0)
+        IF ((frameCnt \ 10) MOD 2) = 0 THEN
+            _PRINTSTRING (sx - 38, sy - 30), "NO CARRIER"
+        END IF
+        EXIT SUB
+    END IF
+
+    duck = 0
+    IF gameState = 2 AND IsThreatNear%(p) THEN duck = 2
+    bob = ((frameCnt \ 28 + p) MOD 2)
+    sy = sy + duck
+
+    ' Legs, coat torso, head with headset/visor glint
+    LINE (sx - 2, sy - 5)-(sx - 3, sy - 1 - duck), cCore
+    LINE (sx + 2, sy - 5)-(sx + 3, sy - 1 - duck), cCore
+    LINE (sx - 4, sy - 12 + bob)-(sx + 4, sy - 5), cCore, BF
+    LINE (sx - 3, sy - 11 + bob)-(sx + 3, sy - 7), cMid, BF
+    GlowDisc sx, sy - 15 + bob, 3, cCore
+    CIRCLE (sx, sy - 15 + bob), 3, cHi
+    PSET (sx + s * 2, sy - 16 + bob), cHi
+
+    ' Articulated arms: ducking / celebrating / aiming with floppy
+    IF duck > 0 THEN
+        LINE (sx - 4, sy - 10)-(sx - 7, sy - 15), cHi
+        LINE (sx + 4, sy - 10)-(sx + 7, sy - 15), cHi
+    ELSEIF pArmPose(p) > 25 THEN
+        LINE (sx - 4, sy - 11)-(sx - 8, sy - 20), cHi
+        LINE (sx + 4, sy - 11)-(sx + 8, sy - 20), cHi
     ELSE
         rad = pAng(p) * PI / 180.0#
-        ax = sx + INT(s * COS(rad) * 9)
-        ay = sy - 10 - INT(SIN(rad) * 9)
-        LINE (sx, sy - 10)-(ax, ay), cHi
+        ax = sx + INT(s * COS(rad) * 10)
+        ay = sy - 11 + bob - INT(SIN(rad) * 10)
+        LINE (sx + s * 2, sy - 11 + bob)-(ax, ay), cHi
+        LINE (ax - 1, ay - 1)-(ax + 1, ay + 1), cHi, BF
     END IF
 END SUB
 
 SUB DrawFloppy (wx AS INTEGER, wy AS INTEGER, _
     ox AS INTEGER, oy AS INTEGER)
-    DIM sx AS INTEGER, sy AS INTEGER
+    DIM sx AS INTEGER, sy AS INTEGER, ph AS INTEGER
     sx = wx + ox: sy = SCRH - 1 - wy + oy
-    GlowDisc sx, sy, 9, cGlow2
-    GlowDisc sx, sy, 5, cGlow1
-    IF ((frameCnt \ 3) MOD 2) = 0 THEN
-        LINE (sx - 3, sy - 3)-(sx + 3, sy + 3), cCore, BF
+    GlowDisc sx, sy, 11, cGlow2
+    GlowDisc sx, sy, 6, cGlow1
+    ph = (frameCnt \ 3) MOD 4
+    IF ph = 0 OR ph = 2 THEN
+        ' Classic 5.25" square floppy sleeve + hub + notch
+        LINE (sx - 4, sy - 4)-(sx + 4, sy + 4), cCore, BF
+        LINE (sx - 4, sy - 4)-(sx + 4, sy + 4), cHi, B
+        CIRCLE (sx, sy), 1, cBg
         PSET (sx, sy), cBg
-        PSET (sx + 2, sy - 2), cHi
+        LINE (sx, sy + 2)-(sx, sy + 3), cBg
+        PSET (sx + 4, sy - 2), cBg
+    ELSEIF ph = 1 THEN
+        LINE (sx - 3, sy - 4)-(sx + 3, sy + 4), cHi, BF
+        LINE (sx - 1, sy - 2)-(sx + 1, sy + 2), cCore, BF
+        PSET (sx, sy), cBg
     ELSE
-        LINE (sx - 2, sy - 4)-(sx + 2, sy + 4), cHi, BF
+        LINE (sx - 4, sy - 3)-(sx + 4, sy + 3), cHi, BF
+        LINE (sx - 2, sy - 1)-(sx + 2, sy + 1), cCore, BF
         PSET (sx, sy), cBg
     END IF
 END SUB
 
+SUB DrawPowerBar (x0 AS INTEGER, y0 AS INTEGER, pwr AS INTEGER)
+    DIM fillW AS INTEGER
+    fillW = INT(pwr * 0.88#)
+    LINE (x0, y0)-(x0 + 88, y0 + 4), cDim, B
+    IF fillW > 0 THEN
+        LINE (x0 + 1, y0 + 1)-(x0 + fillW, y0 + 3), cCore, BF
+    END IF
+END SUB
+
+SUB DrawScorePips (x0 AS INTEGER, y0 AS INTEGER, sc AS INTEGER)
+    DIM k AS INTEGER
+    FOR k = 1 TO WINSCORE
+        IF k <= sc THEN
+            GlowDisc x0 + (k - 1) * 10, y0, 3, cHi
+        ELSE
+            CIRCLE (x0 + (k - 1) * 10, y0), 3, cMid
+        END IF
+    NEXT k
+END SUB
+
 SUB DrawHud
     DIM s1 AS STRING, s2 AS STRING, modeS AS STRING
-    LINE (0, 0)-(SCRW - 1, 28), cBg, BF
-    LINE (0, 28)-(SCRW - 1, 28), cMid
+    LINE (0, 0)-(SCRW - 1, 30), cBg, BF
+    LINE (0, 30)-(SCRW - 1, 30), cMid
     COLOR cCore, cBg
+
     DIM a1 AS STRING, p1 AS STRING, a2 AS STRING, p2 AS STRING
     a1 = RIGHT$("0" + _TRIM$(STR$(pAng(1))), 2)
     p1 = RIGHT$("00" + _TRIM$(STR$(pPwr(1))), 3)
@@ -1112,40 +1431,57 @@ SUB DrawHud
             p2 = "[" + p2 + "]"
         END IF
     END IF
-    s1 = "P1[" + _TRIM$(STR$(pScore(1))) + "] A:" + a1 + " P:" + p1
-    _PRINTSTRING (6, 4), s1
+    s1 = "P1 A:" + a1 + " P:" + p1
+    _PRINTSTRING (8, 2), s1
+    DrawScorePips 164, 9, pScore(1)
+    DrawPowerBar 8, 21, pPwr(1)
 
     IF aiTier = 0 THEN modeS = "P2"
     IF aiTier = 1 THEN modeS = "300B"
     IF aiTier = 2 THEN modeS = "2400B"
     IF aiTier = 3 THEN modeS = "56K"
-    s2 = modeS + "[" + _TRIM$(STR$(pScore(2))) + "] A:" + a2
-    s2 = s2 + " P:" + p2
-    _PRINTSTRING (SCRW - LEN(s2) * 8 - 6, 4), s2
+    s2 = modeS + " A:" + a2 + " P:" + p2
+    _PRINTSTRING (SCRW - LEN(s2) * 8 - 8, 2), s2
+    DrawScorePips SCRW - 186, 9, pScore(2)
+    DrawPowerBar SCRW - 96, 21, pPwr(2)
 
-    ' Wind vector gauge centered under top readout
-    DIM wx AS INTEGER, wLen AS INTEGER, wStr AS STRING
+    ' Centered wind gauge + directional chevrons
+    DIM wx AS INTEGER, wLen AS INTEGER, wStr AS STRING, chev AS STRING
     wx = SCRW \ 2
     wLen = INT(wind * 0.85#)
-    wStr = "WIND " + _TRIM$(STR$(wind)) + "  SEED "
-    wStr = wStr + _TRIM$(STR$(matchSeed))
+    IF wind < -30 THEN
+        chev = "<<< "
+    ELSEIF wind < 0 THEN
+        chev = "< "
+    ELSEIF wind > 30 THEN
+        chev = " >>>"
+    ELSEIF wind > 0 THEN
+        chev = " >"
+    ELSE
+        chev = ""
+    END IF
+    IF wind < 0 THEN
+        wStr = chev + "WIND " + _TRIM$(STR$(wind))
+    ELSE
+        wStr = "WIND +" + _TRIM$(STR$(wind)) + chev
+    END IF
     _PRINTSTRING (wx - LEN(wStr) * 4, 2), wStr
-    LINE (wx - 52, 22)-(wx + 52, 22), cDim
-    LINE (wx, 19)-(wx, 25), cMid
+    LINE (wx - 54, 23)-(wx + 54, 23), cDim
+    LINE (wx, 20)-(wx, 26), cMid
     IF wLen <> 0 THEN
-        LINE (wx, 22)-(wx + wLen, 22), cHi
+        LINE (wx, 23)-(wx + wLen, 23), cHi
         IF wLen > 0 THEN
-            LINE (wx + wLen, 22)-(wx + wLen - 4, 19), cHi
-            LINE (wx + wLen, 22)-(wx + wLen - 4, 25), cHi
+            LINE (wx + wLen, 23)-(wx + wLen - 4, 20), cHi
+            LINE (wx + wLen, 23)-(wx + wLen - 4, 26), cHi
         ELSE
-            LINE (wx + wLen, 22)-(wx + wLen + 4, 19), cHi
-            LINE (wx + wLen, 22)-(wx + wLen + 4, 25), cHi
+            LINE (wx + wLen, 23)-(wx + wLen + 4, 20), cHi
+            LINE (wx + wLen, 23)-(wx + wLen + 4, 26), cHi
         END IF
     END IF
 
-    ' Bottom status ticker
-    LINE (0, SCRH - 16)-(SCRW - 1, SCRH - 1), cBg, BF
-    LINE (0, SCRH - 16)-(SCRW - 1, SCRH - 16), cDim
+    ' Bottom status & crate strip
+    LINE (0, SCRH - 17)-(SCRW - 1, SCRH - 1), cBg, BF
+    LINE (0, SCRH - 17)-(SCRW - 1, SCRH - 17), cDim
     DIM payS AS STRING, foot AS STRING, lastS AS STRING
     IF arsenalOn THEN
         IF pPay(curP) = 1 THEN payS = "[Z:360K]"
@@ -1154,6 +1490,9 @@ SUB DrawHud
         END IF
         IF pPay(curP) = 3 THEN
             payS = "[V:RAID x" + _TRIM$(STR$(pRaid(curP))) + "]"
+        END IF
+        IF pPay(curP) = 4 THEN
+            payS = "[B:ZIP x" + _TRIM$(STR$(pZip(curP))) + "]"
         END IF
     ELSE
         payS = "[360K]"
@@ -1165,13 +1504,34 @@ SUB DrawHud
         lastS = ""
     END IF
     IF statusTick > 0 THEN
-        foot = statusMsg
+        foot = statusMsg + "  |  SEED " + _TRIM$(STR$(matchSeed))
     ELSE
         foot = "P" + _TRIM$(STR$(curP)) + " " + payS + lastS
         foot = foot + "  0-9/TAB/ARROWS/MOUSE  SPACE:FIRE  H:HELP"
     END IF
     COLOR cMid, cBg
-    _PRINTSTRING (6, SCRH - 13), LEFT$(foot, 78)
+    _PRINTSTRING (8, SCRH - 14), LEFT$(foot, 78)
+END SUB
+
+SUB DrawPreviewCurve (ox AS INTEGER, oy AS INTEGER)
+    ' Short 4-dot live physics preview curve (0.08..0.32s)
+    DIM s AS DOUBLE, v AS DOUBLE, rad AS DOUBLE
+    DIM x0 AS DOUBLE, y0 AS DOUBLE, t AS DOUBLE
+    DIM k AS INTEGER, px AS INTEGER, py AS INTEGER
+    IF curP = 1 THEN s = 1.0# ELSE s = -1.0#
+    v = VMAX * pPwr(curP) / 100.0#: rad = pAng(curP) * PI / 180.0#
+    x0 = pX(curP) + s * 9.0#: y0 = pY(curP) + 15.0#
+    FOR k = 1 TO 4
+        t = k * 0.08#
+        px = INT(x0 + s * v * COS(rad) * t + 0.5# * wind * t * t) + ox
+        py = SCRH - 1 - INT(y0 + v * SIN(rad) * t - 0.5# * GRAV * t * t)
+        py = py + oy
+        IF k <= 2 THEN
+            CIRCLE (px, py), 1, cHi
+        ELSE
+            PSET (px, py), cCore
+        END IF
+    NEXT k
 END SUB
 
 SUB RenderFrame
@@ -1182,26 +1542,33 @@ SUB RenderFrame
         oy = ((frameCnt * 31) MOD 7) - 3
     END IF
 
-    CLS , cBg
+    ' 1. Pre-baked phosphor horizon haze, crescent moon, parallax city
+    _PUTIMAGE (0, 0), bgImg
 
-    ' Twinkling stars and drifting wind motes
-    FOR i = 1 TO 45
-        IF ((frameCnt + starP(i)) MOD 60) < 42 THEN
+    ' 2. Layered twinkling stars and drifting wind streaks
+    FOR i = 1 TO 55
+        IF ((frameCnt + starP(i)) MOD 70) < 48 THEN
             PSET (starX(i), starY(i)), cDim
         ELSE
-            PSET (starX(i), starY(i)), cMid
+            PSET (starX(i), starY(i)), cCore
+            IF starBig(i) THEN
+                PSET (starX(i) - 1, starY(i)), cMid
+                PSET (starX(i) + 1, starY(i)), cMid
+                PSET (starX(i), starY(i) - 1), cMid
+                PSET (starX(i), starY(i) + 1), cMid
+            END IF
         END IF
     NEXT i
-    FOR i = 1 TO 32
+    FOR i = 1 TO 36
         DIM mx2 AS DOUBLE
-        mx2 = moteX(i) + SGN(wind) * 3
+        mx2 = moteX(i) + SGN(wind) * (2 + ABS(wind) \ 18)
         LINE (moteX(i), moteY(i))-(mx2, moteY(i)), cDim
     NEXT i
 
-    ' Skyline bitmap
+    ' 3. Foreground destructible skyline
     _PUTIMAGE (ox, oy), skyImg
 
-    ' Blinking antenna beacons and animated rooftop windsock
+    ' 4. Blinking antenna beacons, dish pulses, and animated windsock
     FOR i = 1 TO bCount
         IF antH(i) > 0 AND ((frameCnt \ 20 + i) MOD 2) = 0 THEN
             DIM bx AS INTEGER, by AS INTEGER
@@ -1209,10 +1576,16 @@ SUB RenderFrame
             GlowDisc bx, by, 4, cGlow1
             PSET (bx, by), cHi
         END IF
+        IF dishX(i) > 0 AND ((frameCnt + i * 17) MOD 90) < 24 THEN
+            DIM dr AS INTEGER
+            dr = 4 + (((frameCnt + i * 17) MOD 90) \ 3)
+            CIRCLE (dishX(i) + ox, SCRH - 1 - (dishY(i) + 12) + oy), _
+                dr, cGlow1, 0.4, 2.7
+        END IF
     NEXT i
     IF flagX > 0 THEN DrawWindsock ox, oy
 
-    ' Previous-shot ghost arcs
+    ' 5. Previous-shot ghost arcs
     IF ghostOn AND gameState > 0 THEN
         FOR i = 1 TO 2
             FOR j = 2 TO ghN(i) STEP 3
@@ -1221,29 +1594,19 @@ SUB RenderFrame
         NEXT i
     END IF
 
-    ' Active player aiming tangent stub
-    IF gameState = 1 THEN
-        DIM s AS INTEGER, rad AS DOUBLE, x1 AS INTEGER, y1 AS INTEGER
-        DIM x2 AS INTEGER, y2 AS INTEGER, ln AS DOUBLE
-        IF curP = 1 THEN s = 1 ELSE s = -1
-        rad = pAng(curP) * PI / 180.0#
-        ln = 14.0# + pPwr(curP) * 0.28#
-        x1 = pX(curP) + s * 8 + ox
-        y1 = SCRH - 1 - (pY(curP) + 14) + oy
-        x2 = x1 + INT(s * COS(rad) * ln)
-        y2 = y1 - INT(SIN(rad) * ln)
-        LINE (x1, y1)-(x2, y2), cHi, , &HAAAA
-        CIRCLE (x2, y2), 2, cHi
-    END IF
+    ' 6. Live aiming preview curve
+    IF gameState = 1 THEN DrawPreviewCurve ox, oy
 
     DrawSysop 1, ox, oy
     DrawSysop 2, ox, oy
 
-    ' Active floppy trails, sprites, and off-screen apex tracker
+    ' 7. Floppy comet trails, sprites, and off-screen apex tracker
     FOR i = 1 TO 3
         IF shotAct(i) THEN
             FOR j = 1 TO trN(i)
-                PSET (trX(i, j) + ox, SCRH - 1 - trY(i, j) + oy), cMid
+                DIM tc AS _UNSIGNED LONG
+                IF j > trN(i) - 8 THEN tc = cCore ELSE tc = cDim
+                PSET (trX(i, j) + ox, SCRH - 1 - trY(i, j) + oy), tc
             NEXT j
             IF shotIy(i) >= SCRH THEN
                 DIM ax AS INTEGER, alt AS STRING
@@ -1252,24 +1615,47 @@ SUB RenderFrame
                 IF ax > SCRW - 36 THEN ax = SCRW - 36
                 alt = "^+" + _TRIM$(STR$(shotIy(i) - SCRH))
                 COLOR cHi, cBg
-                _PRINTSTRING (ax - 8, 31), alt
+                _PRINTSTRING (ax - 8, 33), alt
             ELSE
                 DrawFloppy shotIx(i), shotIy(i), ox, oy
             END IF
         END IF
     NEXT i
 
-    ' Shockwave ring and debris sparks
+    ' 8. Cooling phosphor fireball, shockwave, sparks, popups
+    IF boomT > 0 THEN
+        DIM br AS INTEGER, sxB AS INTEGER, syB AS INTEGER
+        sxB = boomX + ox: syB = SCRH - 1 - boomY + oy
+        br = INT(boomMaxR * (boomT / 22.0#)) + 2
+        GlowDisc sxB, syB, br + 6, cGlow2
+        GlowDisc sxB, syB, br, cGlow1
+        IF boomT > 10 THEN GlowDisc sxB, syB, br \ 2, cHi
+    END IF
     IF waveR > 0 THEN
         CIRCLE (waveX + ox, SCRH - 1 - waveY + oy), waveR, cHi
         CIRCLE (waveX + ox, SCRH - 1 - waveY + oy), waveR + 2, cGlow1
     END IF
-    FOR i = 1 TO 36
+    FOR i = 1 TO 48
         IF spLife(i) > 0 THEN
-            PSET (spX(i) + ox, SCRH - 1 - spY(i) + oy), cHi
+            DIM spCol AS _UNSIGNED LONG
+            IF spLife(i) > 16 THEN spCol = cHi ELSE spCol = cMid
+            PSET (spX(i) + ox, SCRH - 1 - spY(i) + oy), spCol
         END IF
     NEXT i
+    IF popT > 0 THEN
+        DIM pxP AS INTEGER, pyP AS INTEGER
+        pxP = popX - LEN(popTxt) * 4
+        IF pxP < 10 THEN pxP = 10
+        IF pxP > SCRW - LEN(popTxt) * 8 - 10 THEN
+            pxP = SCRW - LEN(popTxt) * 8 - 10
+        END IF
+        pyP = SCRH - 1 - popY - (75 - popT) \ 4
+        IF pyP < 34 THEN pyP = 34
+        COLOR cHi, _RGBA32(0, 0, 0, 0)
+        _PRINTSTRING (pxP, pyP), popTxt
+    END IF
 
+    ' 9. Overlays and Console HUD
     IF gameState = 0 THEN
         DrawTitleOverlay
     ELSE
@@ -1279,6 +1665,8 @@ SUB RenderFrame
     END IF
     IF helpOn THEN DrawHelpOverlay
 
+    ' 10. Subtle CRT bezel corner brackets and scanlines
+    LINE (0, 0)-(SCRW - 1, SCRH - 1), cDim, B
     IF scanOn THEN _PUTIMAGE (0, 0), scanImg
 END SUB
 
@@ -1286,7 +1674,7 @@ SUB DrawWindsock (ox AS INTEGER, oy AS INTEGER)
     DIM fx AS INTEGER, fy AS INTEGER, wl AS INTEGER, rip AS INTEGER
     fx = flagX + ox: fy = SCRH - 1 - flagY + oy
     LINE (fx, fy)-(fx, fy - 18), cMid
-    wl = INT(wind * 0.25#)
+    wl = INT(wind * 0.28#)
     IF wl = 0 THEN
         LINE (fx, fy - 17)-(fx + 2, fy - 11), cCore
     ELSE
@@ -1297,93 +1685,138 @@ SUB DrawWindsock (ox AS INTEGER, oy AS INTEGER)
     END IF
 END SUB
 
-SUB DrawHelpOverlay
-    LINE (96, 56)-(544, 332), _RGBA32(0, 0, 0, 232), BF
-    LINE (96, 56)-(544, 332), cHi, B
-    LINE (100, 60)-(540, 328), cDim, B
-    COLOR cHi, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (228, 72), "QBARRAGE QUICK HELP"
-    COLOR cCore, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (118, 102), _
-        "ARROWS / WASD : Aim angle & power (SHIFT=fine)"
-    _PRINTSTRING (118, 122), _
-        "0-9 + TAB     : Type exact ANG or PWR directly"
-    _PRINTSTRING (118, 142), _
-        "MOUSE DRAG    : Pull aim vector, release fires"
-    _PRINTSTRING (118, 162), "SPACE / ENTER : Throw floppy disk"
-    _PRINTSTRING (118, 188), _
-        "Z / X / V     : 360K / 1.44M / RAID (Arsenal)"
-    _PRINTSTRING (118, 208), _
-        "P / C / G / M : Palette / CRT / Ghost / Mute"
-    _PRINTSTRING (118, 228), "F11 / H / ESC : Fullscreen / Help / Menu"
-    COLOR cMid, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (118, 258), _
-        "TIP: Tailwind rewards higher lobs (>45 deg)."
-    _PRINTSTRING (118, 276), _
-        "     Headwind favors flatter throws (<45 deg)."
-    COLOR cHi, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (212, 304), "PRESS [H] OR [ESC] TO CLOSE"
+SUB DrawBlockLogo (x0 AS INTEGER, y0 AS INTEGER)
+    ' Custom 5x5 chunky phosphor block-pixel QBARRAGE banner
+    DIM g(1 TO 8) AS STRING
+    g(1) = "0111010001100011010101111" ' Q
+    g(2) = "1111010001111101000111110" ' B
+    g(3) = "0111010001111111000110001" ' A
+    g(4) = "1111010001111101010010011" ' R
+    g(5) = "1111010001111101010010011" ' R
+    g(6) = "0111010001111111000110001" ' A
+    g(7) = "0111110000101111000101110" ' G
+    g(8) = "1111110000111101000011111" ' E
+    DIM li AS INTEGER, r AS INTEGER, c AS INTEGER
+    DIM bx AS INTEGER, by AS INTEGER
+    FOR li = 1 TO 8
+        FOR r = 0 TO 4
+            FOR c = 0 TO 4
+                IF MID$(g(li), r * 5 + c + 1, 1) = "1" THEN
+                    bx = x0 + (li - 1) * 38 + c * 6
+                    by = y0 + r * 6
+                    LINE (bx - 1, by - 1)-(bx + 5, by + 5), cGlow1, BF
+                    LINE (bx, by)-(bx + 4, by + 4), cHi, BF
+                    LINE (bx, by + 3)-(bx + 4, by + 4), cCore, BF
+                END IF
+            NEXT c
+        NEXT r
+    NEXT li
 END SUB
 
 SUB DrawTitleOverlay
-    LINE (110, 56)-(530, 290), _RGBA32(0, 0, 0, 215), BF
-    LINE (110, 56)-(530, 290), cCore, B
-    LINE (114, 60)-(526, 286), cDim, B
-    COLOR cHi, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (248, 74), "Q B A R R A G E"
+    LINE (94, 34)-(546, 314), _RGBA32(0, 0, 0, 214), BF
+    LINE (94, 34)-(546, 314), cCore, B
+    LINE (98, 38)-(542, 310), cDim, B
+    DrawBlockLogo 168, 52
     COLOR cMid, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (142, 94), _
+    _PRINTSTRING (132, 92), _
         "RIVAL SYSOPS. DEAD FLOPPIES. ONE NIGHT SKYLINE."
+    LINE (122, 112)-(518, 112), cDim
     COLOR cCore, _RGBA32(0, 0, 0, 0)
     DIM m AS STRING
-    IF aiTier = 0 THEN m = "2P HOT-SEAT"
+    IF aiTier = 0 THEN m = "2P HOT-SEAT (ONE KEYBOARD)"
     IF aiTier = 1 THEN m = "VS AI: 300 BAUD (NOVICE)"
     IF aiTier = 2 THEN m = "VS AI: 2400 BAUD (RIVAL)"
     IF aiTier = 3 THEN m = "VS AI: 56K (OVERCLOCKED)"
-    _PRINTSTRING (148, 128), "[1-4] OPPONENT : " + m
+    _PRINTSTRING (126, 126), "[1-4] OPPONENT : " + m
     IF arsenalOn THEN
-        m = "ARSENAL (360K / 1.44M / RAID)"
+        m = "ARSENAL (360K/1.44M/RAID/ZIP)"
     ELSE
-        m = "CLASSIC (360K ONLY)"
+        m = "CLASSIC (360K STANDARD ONLY)"
     END IF
-    _PRINTSTRING (148, 148), "[A]   RULESET  : " + m
+    _PRINTSTRING (126, 148), "[A]   RULESET  : " + m
     IF palMode = 0 THEN
         m = "P1 PHOSPHOR GREEN"
     ELSE
         m = "P3 PHOSPHOR AMBER"
     END IF
-    _PRINTSTRING (148, 168), "[P]   MONITOR  : " + m
-    _PRINTSTRING (148, 188), "[S]   SEED     : " + _
+    _PRINTSTRING (126, 170), "[P]   MONITOR  : " + m
+    _PRINTSTRING (126, 192), "[S]   SEED     : " + _
         _TRIM$(STR$(matchSeed))
-    _PRINTSTRING (148, 214), _
-        "ARROWS/MOUSE TO AIM - SPACE OR CLICK TO THROW"
+    COLOR cMid, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (126, 224), _
+        "0-9/TAB, ARROWS, OR MOUSE TO AIM - [H] HELP"
+    IF ((frameCnt \ 22) MOD 2) = 0 THEN
+        COLOR cHi, _RGBA32(0, 0, 0, 0)
+    ELSE
+        COLOR cCore, _RGBA32(0, 0, 0, 0)
+    END IF
+    _PRINTSTRING (202, 266), ">>> PRESS [ENTER] TO DIAL IN <<<"
+END SUB
+
+SUB DrawHelpOverlay
+    LINE (88, 48)-(552, 344), _RGBA32(0, 0, 0, 234), BF
+    LINE (88, 48)-(552, 344), cHi, B
+    LINE (92, 52)-(548, 340), cDim, B
     COLOR cHi, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (206, 250), "PRESS [ENTER] TO DIAL IN"
+    _PRINTSTRING (228, 64), "QBARRAGE QUICK HELP"
+    COLOR cCore, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (110, 94), _
+        "ARROWS / WASD : Aim angle & power (SHIFT=fine)"
+    _PRINTSTRING (110, 114), _
+        "0-9 + TAB     : Type exact ANG or PWR directly"
+    _PRINTSTRING (110, 134), _
+        "MOUSE DRAG    : Pull aim vector, release fires"
+    _PRINTSTRING (110, 154), "SPACE / ENTER : Throw floppy disk"
+    _PRINTSTRING (110, 180), _
+        "Z/X/V/B       : 360K / 1.44M / RAID / ZIP skip"
+    _PRINTSTRING (110, 200), _
+        "P / C / G / M : Palette / CRT / Ghost / Mute"
+    _PRINTSTRING (110, 220), "F11 / H / ESC : Fullscreen / Help / Menu"
+    COLOR cMid, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (110, 252), _
+        "ZIP DISK: Bounces ONCE off buildings (e=0.72)!"
+    _PRINTSTRING (110, 272), _
+        "WIND: Tailwind favors >45 deg; headwind <45."
+    COLOR cHi, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (212, 310), "PRESS [H] OR [ESC] TO CLOSE"
 END SUB
 
 SUB DrawRoundBanner
-    LINE (156, 74)-(484, 120), _RGBA32(0, 0, 0, 210), BF
-    LINE (156, 74)-(484, 120), cCore, B
+    LINE (148, 72)-(492, 122), _RGBA32(0, 0, 0, 218), BF
+    LINE (148, 72)-(492, 122), cCore, B
     COLOR cHi, _RGBA32(0, 0, 0, 0)
     DIM msg AS STRING
     msg = "ROOFTOP " + _TRIM$(STR$(hitP)) + " OFFLINE - P"
     msg = msg + _TRIM$(STR$(3 - hitP)) + " SCORES!"
-    _PRINTSTRING (194, 84), msg
+    _PRINTSTRING (194, 82), msg
     COLOR cMid, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (218, 102), "PRESS [SPACE] FOR NEXT ROUND"
+    _PRINTSTRING (214, 102), "PRESS [SPACE] FOR NEXT ROUND"
 END SUB
 
 SUB DrawMatchEndOverlay
-    LINE (150, 120)-(490, 240), _RGBA32(0, 0, 0, 220), BF
-    LINE (150, 120)-(490, 240), cHi, B
+    LINE (112, 86)-(528, 286), _RGBA32(0, 0, 0, 228), BF
+    LINE (112, 86)-(528, 286), cHi, B
+    LINE (116, 90)-(524, 282), cDim, B
     COLOR cHi, _RGBA32(0, 0, 0, 0)
     DIM w AS STRING
     IF pScore(1) >= WINSCORE THEN w = "PLAYER 1" ELSE w = "PLAYER 2"
-    _PRINTSTRING (226, 144), w + " OWNS THE SKYLINE!"
+    _PRINTSTRING (222, 104), w + " OWNS THE SKYLINE!"
     COLOR cCore, _RGBA32(0, 0, 0, 0)
     DIM scStr AS STRING
     scStr = _TRIM$(STR$(pScore(1))) + " - " + _TRIM$(STR$(pScore(2)))
-    _PRINTSTRING (248, 168), "FINAL SCORE: " + scStr
-    _PRINTSTRING (156, 198), _
+    _PRINTSTRING (248, 128), "FINAL SCORE: " + scStr
+    LINE (136, 150)-(504, 150), cDim
+    _PRINTSTRING (142, 162), "SHOTS FIRED  : P1=" + _
+        _TRIM$(STR$(statShots(1))) + "   P2=" + _
+        _TRIM$(STR$(statShots(2)))
+    _PRINTSTRING (142, 182), "DIRECT HITS  : P1=" + _
+        _TRIM$(STR$(statDirect(1))) + "   P2=" + _
+        _TRIM$(STR$(statDirect(2)))
+    _PRINTSTRING (142, 202), "CRATERS CARVED: " + _
+        _TRIM$(STR$(statCraters)) + "   SEED: " + _
+        _TRIM$(STR$(matchSeed))
+    COLOR cHi, _RGBA32(0, 0, 0, 0)
+    _PRINTSTRING (144, 246), _
         "[R] REMATCH  [N] SEED  [L] SAVE LOG  [ESC] MENU"
 END SUB

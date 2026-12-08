@@ -48,12 +48,13 @@ DIM SHARED slotCmdCnt(1 TO MAXSLOTS) AS INTEGER
 CHDIR _STARTDIR$
 
 DIM mode AS STRING, portNum AS LONG, joinSpec AS STRING
-DIM policy AS INTEGER, botTier AS INTEGER, maxRounds AS INTEGER
+DIM policy AS INTEGER, botTier AS INTEGER, benchRounds AS INTEGER
+DIM benchT1 AS INTEGER, benchT2 AS INTEGER
 mode = "help": portNum = 4000: policy = POL_LOOPBACK
 winScore = 3: turnTimeout = 60.0#: vsAiTier = 0: botTier = 2
 keepAlive = 0: logPath = "": ansiMode = 0
+benchRounds = 10: benchT1 = 2: benchT2 = 3
 matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
-maxRounds = 0
 
 DIM i AS LONG, arg AS STRING
 i = 1
@@ -68,6 +69,18 @@ DO WHILE i <= _COMMANDCOUNT
         mode = "join": i = i + 1: joinSpec = COMMAND$(i)
     ELSEIF arg = "--bot" AND i < _COMMANDCOUNT THEN
         mode = "bot": i = i + 1: joinSpec = COMMAND$(i)
+    ELSEIF arg = "--watch" AND i < _COMMANDCOUNT THEN
+        mode = "watch": i = i + 1: joinSpec = COMMAND$(i)
+    ELSEIF arg = "--bench" THEN
+        mode = "bench"
+        IF i < _COMMANDCOUNT AND LEFT$(COMMAND$(i + 1), 1) <> "-" THEN
+            i = i + 1: benchRounds = VAL(COMMAND$(i))
+            IF benchRounds < 1 THEN benchRounds = 1
+        END IF
+    ELSEIF arg = "--t1" AND i < _COMMANDCOUNT THEN
+        i = i + 1: benchT1 = VAL(COMMAND$(i))
+    ELSEIF arg = "--t2" AND i < _COMMANDCOUNT THEN
+        i = i + 1: benchT2 = VAL(COMMAND$(i))
     ELSEIF arg = "--test-policy" THEN
         mode = "test-policy"
     ELSEIF arg = "--lan" THEN
@@ -111,8 +124,12 @@ SELECT CASE mode
         RunServer portNum, policy
     CASE "join"
         RunClient joinSpec, 0, 0
+    CASE "watch"
+        RunClient joinSpec, 2, 0
     CASE "bot"
-        RunClient joinSpec, -1, botTier
+        RunClient joinSpec, 1, botTier
+    CASE "bench"
+        RunArenaBench benchRounds, benchT1, benchT2
     CASE ELSE
         PrintUsage
 END SELECT
@@ -122,9 +139,48 @@ SUB PrintUsage
     PRINT "qbarrage NETPLAY (protocol v1)"
     PRINT "Usage:"
     PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--keep-alive] [--log file] [--lan|--internet]"
-    PRINT "  netplay --join host:port [--ansi|--amber]"
-    PRINT "  netplay --bot  host:port [--tier 1|2|3]"
+    PRINT "  netplay --join  host:port [--ansi|--amber]"
+    PRINT "  netplay --watch host:port [--ansi|--amber]"
+    PRINT "  netplay --bot   host:port [--tier 1|2|3]"
+    PRINT "  netplay --bench [rounds] [--t1 1|2|3] [--t2 1|2|3] [--seed N]"
     PRINT "  netplay --test-policy"
+END SUB
+
+SUB RunArenaBench (rounds AS INTEGER, t1 AS INTEGER, t2 AS INTEGER)
+    IF t1 < 1 THEN t1 = 1
+    IF t1 > 3 THEN t1 = 3
+    IF t2 < 1 THEN t2 = 1
+    IF t2 > 3 THEN t2 = 3
+    SeedPrng matchSeed
+    DIM r AS INTEGER, w1 AS INTEGER, w2 AS INTEGER, totalTurns AS LONG
+    DIM curSeat AS INTEGER, turnIdx AS INTEGER, s1Turn AS INTEGER, s2Turn AS INTEGER
+    DIM ang AS INTEGER, pwr AS INTEGER, ix AS INTEGER, iy AS INTEGER
+    DIM whatS AS STRING, hitP AS INTEGER
+    FOR r = 1 TO rounds
+        BuildSkyline
+        wind = RandRange%(-MAXWIND, MAXWIND)
+        curSeat = ((r - 1) MOD 2) + 1
+        s1Turn = 0: s2Turn = 0
+        FOR turnIdx = 1 TO 30
+            totalTurns = totalTurns + 1
+            IF curSeat = 1 THEN
+                ComputeAiForSeat 1, t1, s1Turn, ang, pwr
+                s1Turn = s1Turn + 1
+            ELSE
+                ComputeAiForSeat 2, t2, s2Turn, ang, pwr
+                s2Turn = s2Turn + 1
+            END IF
+            SimThrow curSeat, ang, pwr, ix, iy, whatS, hitP
+            IF whatS <> "OFF" THEN CarveCrater ix, iy, CRATER_R
+            IF hitP = 1 THEN w2 = w2 + 1: EXIT FOR
+            IF hitP = 2 THEN w1 = w1 + 1: EXIT FOR
+            curSeat = 3 - curSeat
+        NEXT turnIdx
+    NEXT r
+    PRINT "=== QBARRAGE ARENA BENCHMARK (SEED=" + _TRIM$(STR$(matchSeed)) + ") ==="
+    PRINT "ROUNDS=" + _TRIM$(STR$(rounds)) + "  P1(T" + _TRIM$(STR$(t1)) + ") WINS=" + _TRIM$(STR$(w1)) + "  P2(T" + _TRIM$(STR$(t2)) + ") WINS=" + _TRIM$(STR$(w2))
+    PRINT "AVG TURNS/ROUND=" + _TRIM$(STR$(INT((totalTurns * 10) / rounds) / 10))
+    PRINT "BENCHMARK COMPLETE"
 END SUB
 
 SUB AppendLog (lineText AS STRING)
@@ -917,8 +973,11 @@ SUB RunClient (hostPort AS STRING, isBot AS INTEGER, tier AS INTEGER)
     ClearSky
 
     DIM outMsg AS STRING
-    IF isBot THEN
+    IF isBot = 1 THEN
         outMsg = "NAME QBOT-" + _TRIM$(STR$(tier)) + CHR$(10)
+        PUT #c, , outMsg
+    ELSEIF isBot = 2 THEN
+        outMsg = "WATCH" + CHR$(10)
         PUT #c, , outMsg
     END IF
 
@@ -938,16 +997,16 @@ SUB RunClient (hostPort AS STRING, isBot AS INTEGER, tier AS INTEGER)
                 END IF
                 PRINT "< " + lineIn
                 ProcessClientLine lineIn, mySeat, myTurn, botTurn
-                IF NOT isBot AND (lineIn = "SKYEND" OR LEFT$(lineIn, 7) = "CRATER ") THEN
+                IF isBot <> 1 AND (lineIn = "SKYEND" OR LEFT$(lineIn, 7) = "CRATER ") THEN
                     PrintLocalAsciiMap
                 END IF
                 IF LEFT$(lineIn, 4) = "BYE " OR lineIn = "BYE" THEN EXIT DO
             LOOP
         END IF
 
-        IF myTurn AND mySeat > 0 THEN
+        IF myTurn AND mySeat > 0 AND isBot <> 2 THEN
             myTurn = 0
-            IF isBot THEN
+            IF isBot = 1 THEN
                 DIM bA AS INTEGER, bP AS INTEGER
                 ComputeAiForSeat mySeat, tier, botTurn, bA, bP
                 botTurn = botTurn + 1

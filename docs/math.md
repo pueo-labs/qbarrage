@@ -66,13 +66,16 @@ using integer arithmetic only, so the crater is exactly reproducible on every ma
 
 ### 1.6 Arsenal payloads **[design]**
 
-Classic mode (and protocol v1 default) uses only the `360K` standard floppy. Optional Arsenal mode adds two limited crate payloads that share the exact same closed-form ballistics:
+Classic mode (and protocol v1 default) uses only the `360K` standard floppy. Optional Arsenal mode adds three limited crate payloads that share the exact same closed-form ballistics:
 
 | payload | count per match | crater radius r | notes |
 |---|---|---|---|
 | `360K` | unlimited | 12 px | Standard floppy; default in all modes |
 | `1.44M` | 2 | 18 px | High-density disk; deeper trenching |
 | `RAID` | 1 | 8 px each | 3-disk burst at `theta - 4`, `theta`, `theta + 4` deg (clamped to 1..89) |
+| `ZIP` | 1 | 14 px | Skipper disk: reflects once elastically (`e = 0.72`) off skyline terrain before detonating on the second impact |
+
+For a `ZIP` bounce at `(xb, yb)` with instantaneous velocity `(vx, vy) = (s v cos(theta) + a_w t, v sin(theta) - g t)`, the collision normal is determined by which axis stepped into the solid pixel during the 4-connected DDA walk: stepping horizontally reflects `vx' = -e vx, vy' = e vy`; stepping vertically reflects `vx' = e vx, vy' = -e vy`. The post-bounce arc then restarts the exact closed form from `(xb, yb)` with `t = 0` and initial velocity `(vx', vy')` **[derived]**.
 
 ### 1.7 Exact power solver for target (dx, dy) and AI learning
 

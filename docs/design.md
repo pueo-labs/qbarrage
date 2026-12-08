@@ -47,7 +47,7 @@ Players can mix classic numeric precision with modern direct controls seamlessly
 - **Angle and power (arrows/WASD):** `Left`/`Right` (or `A`/`D`) and `Up`/`Down` (or `W`/`S`), hold `Shift` for 1-unit fine steps, or mouse wheel.
 - **Mouse aim:** drag from the active rooftop to preview direction/power vector; release fires (right-click cancels).
 - **Fire:** `Space` or `Enter`.
-- **Payload (Arsenal mode):** `Z` (360K standard), `X` (1.44M heavy), `V` (RAID 3-disk burst).
+- **Payload (Arsenal mode):** `Z` (360K standard), `X` (1.44M heavy), `V` (RAID 3-disk burst), `B` (ZIP elastic skipper).
 - **View, help, and audio:** `P` (Green/Amber phosphor), `C` (scanlines), `G` (ghost trail), `M` (mute synth audio), `H` (quick-help overlay), `F11` (fullscreen).
 - **Match:** `R` (rematch), `N` (new seed), `L` (save match transcript on match end), `Esc` (close help / return to title / quit).
 
@@ -58,6 +58,7 @@ Players can mix classic numeric precision with modern direct controls seamlessly
    - `360K` Standard Floppy: `r = 12` px, unlimited.
    - `1.44M` Heavy Disk: `r = 18` px, 2 per match. Carves deep channels through tall towers.
    - `RAID` 3-Disk Burst: fires 3 small disks (`r = 8` px) at `theta - 4`, `theta`, `theta + 4` degrees, 1 per match.
+   - `ZIP` Skipper Disk: bounces once elastically (`e = 0.72`) off skyline terrain before detonating (`r = 14` px) on second impact, 1 per match.
 
 ## Deterministic match seeds
 

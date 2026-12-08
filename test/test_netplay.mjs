@@ -308,8 +308,19 @@ async function testExampleAgentVsServerAiAndKeepAlive() {
   }
 }
 
+async function testArenaBench() {
+  const out = execFileSync(NETPLAY, ["--bench", "8", "--t1", "2", "--t2", "3", "--seed", "42424"], {
+    encoding: "utf8",
+  }).trim();
+  if (!out.includes("BENCHMARK COMPLETE") || !out.includes("ROUNDS=8")) {
+    throw new Error(`Arena benchmark failed: ${out}`);
+  }
+  console.log(`[ok] ${out.split(/\r?\n/)[1]}`);
+}
+
 async function main() {
   await testPolicy();
+  await testArenaBench();
   await testProtocolAndFuzz();
   await testRealBotVsTelnetMatch();
   await testExampleAgentVsServerAiAndKeepAlive();
