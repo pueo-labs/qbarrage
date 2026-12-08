@@ -13,17 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Install QB64-PE v4.7.0-GLFW build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++ make libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev
+          sudo apt-get install -y g++ make libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev libcurl4-openssl-dev zlib1g-dev
 
       - name: Unpack and build QB64-PE v4.7.0-GLFW in user space
         run: |
@@ -39,7 +39,7 @@ jobs:
         run: bash ./build.sh
 
       - name: Upload generated magazine listings
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: qbarrage-magazine-listings
           path: listing/
@@ -48,12 +48,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
 
       - name: Unpack QB64-PE v4.7.0-GLFW in user space
         shell: pwsh
