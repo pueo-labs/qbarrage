@@ -4,14 +4,14 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **CI.** Because this repository is public, GitHub Actions CI runs on GitHub-hosted runners (never self-hosted runners), unpacking the pinned QB64-PE v4.7.0-GLFW release in user space to compile every `.bas` program and run the auditor, proofreader, physics, AI, typesetter, and TCP protocol checks.
 
-## Wave 0 (Stage 0): docs, math, protocol, and design
+## Wave 0 (Stage 0): docs, math, protocol, and design (done)
 
 - Specify closed-form ballistics, 4-connected pixel walk, integer craters, exact target power solver, deterministic PRNG, and mod-251 proof codes in [docs/math.md](docs/math.md).
 - Specify the plain-text TCP line protocol in [docs/protocol.md](docs/protocol.md), design and modern-in-retro ergonomics in [docs/design.md](docs/design.md), and QB64-PE v4.7.0 research in [docs/research.md](docs/research.md).
 
 **Exit:** docs are coherent, mathematically derived, and aligned with QB64-PE v4.7.0.
 
-## Wave 1 (Stage 1): language-rule auditor and build tooling
+## Wave 1 (Stage 1): language-rule auditor and build tooling (done)
 
 - `AUDIT.BAS`: pure QB64-PE BASIC (`$CONSOLE:ONLY`) scanner that fails on any non-`.bas` product source, `DECLARE LIBRARY`, `$INCLUDE` escaping the repo, references to `.h`, `.c`, `.cpp`, `.dll`, `.so`, or `.dylib` in product source, any `_OPENHOST`, `_OPENCLIENT`, or `_OPENCONNECTION` outside `NETPLAY.BAS`, clean-room violations, and any line over 72 characters in `QBARRAGE.BAS` or `PROOF.BAS`.
 - Cross-platform build and verify scripts (`build.sh` and `build.ps1`) invoking the pinned QB64-PE compiler.
@@ -19,14 +19,14 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Exit:** `AUDIT.BAS` exits 0 on the repository tree and exits non-zero on every planted violation fixture.
 
-## Wave 2 (Stage 2): the proofreader (`PROOF.BAS`)
+## Wave 2 (Stage 2): the proofreader (`PROOF.BAS`) (done)
 
 - `PROOF.BAS` (<= 72 chars/line, offline) implementing [docs/math.md](docs/math.md) Part 2: normalization, per-line 3-hex proof codes (`CC` + `L`), whole-program Fletcher-251 (`S1`, `S2`, line count), built-in known-answer self-test (`PASS`/`FAIL`), and checksum-sheet comparison diagnostics.
 - Planted-typo listings in `test/proof_fixtures/`: single substitution, adjacent transposition, dropped character, dropped line, and swapped lines.
 
 **Exit:** built-in self-test prints `PASS`; `PROOF.BAS` flags every planted typo line and `S1`/`S2` catches the dropped and swapped lines.
 
-## Wave 3 (Stages 3 and 6): playable core (`QBARRAGE.BAS`) and AI opponent
+## Wave 3 (Stages 3 and 6): playable core (`QBARRAGE.BAS`) and AI opponent (done)
 
 - `QBARRAGE.BAS` (<= 72 chars/line, offline, zero sockets):
   - 640x400 32-bit phosphor CRT renderer with switchable P1 Green / P3 Amber palettes, scanlines, layered phosphor bloom, twinkling stars, wind motes, lit destructible office windows, antennas, and animated rooftop sysops.
@@ -39,7 +39,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Exit:** `QBARRAGE.BAS` compiles cleanly, passes `AUDIT.BAS` (<= 72 cols, offline), passes ballistics/tunneling/crater tests within 1 pixel, and passes the 50-round AI balance test.
 
-## Wave 4 (Stage 4): the magazine listing typesetter
+## Wave 4 (Stage 4): the magazine listing typesetter (automated done; human print type-in open)
 
 - `tools/typeset/` (labeled tooling) generates:
   - Plain-text numbered magazine listings (`listing/QBARRAGE.listing.txt`, `listing/PROOF.listing.txt`) with right-margin 3-hex proof codes and final Program Checksum Cards (`S1`, `S2`, line count).
@@ -49,7 +49,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Exit:** typeset listings compile and match `PROOF.BAS` bit-for-bit on every line code and whole-program checksum. (Human end-to-end type-in playtest and errata log tracked for print verification.)
 
-## Wave 5 (Stage 5): the network chapter (`NETPLAY.BAS`)
+## Wave 5 (Stage 5): the network chapter (`NETPLAY.BAS`) (done)
 
 - `NETPLAY.BAS` (the only file allowed to open sockets):
   - Authoritative TCP server (`--serve port` headless and `--host port` interactive) speaking [docs/protocol.md](docs/protocol.md) v1, plus `--vs-ai [1|2|3]`, spectator `WATCH`, telnet `HELP`, `MAP` (ASCII skyline), and `PING`/`PONG`.
@@ -60,7 +60,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Exit:** full TCP match passes end-to-end; fragmentation, IAC, malformed-line, and loopback-policy tests all pass.
 
-## Wave 6: CI, polish, and upstream follow-up
+## Wave 6: CI, polish, and upstream follow-up (CI and release done; upstream inquiry open)
 
 - Add GitHub Actions CI workflow (`.github/workflows/ci.yml`) on GitHub-hosted runners running `build.sh` / `build.ps1` end-to-end.
 - Record playtest notes and ask upstream QB64-PE whether `_OPENHOST` could accept an optional bind address to upgrade the loopback accept policy to a true loopback bind.

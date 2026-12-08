@@ -5,10 +5,20 @@
 ```
 > be BASIC
 > made so anyone could program
-> type 450 lines from a magazine
-> one typo on line 2170
-> mfw the proofreader says 2170
+> type the listing from a magazine
+> one typo on line 217
+> mfw the proofreader says 217
 ```
+
+## Screenshots
+
+Captured directly from `QBARRAGE.BAS` compiled with QB64-PE v4.7.0-GLFW (zero external assets, pure BASIC drawing):
+
+| P1 Phosphor Green (mid-duel RAID burst) | P3 Phosphor Amber (live palette switch) |
+|---|---|
+| ![qbarrage duel in P1 Phosphor Green](docs/screenshots/duel-green.png) | ![qbarrage duel in P3 Phosphor Amber](docs/screenshots/duel-amber.png) |
+
+![qbarrage title screen over night skyline](docs/screenshots/title-green.png)
 
 ## Why BASIC
 

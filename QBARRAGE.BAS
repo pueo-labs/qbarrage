@@ -954,8 +954,8 @@ END SUB
 
 SUB DrawHud
     DIM s1 AS STRING, s2 AS STRING, modeS AS STRING
-    LINE (0, 0)-(SCRW - 1, 22), cBg, BF
-    LINE (0, 22)-(SCRW - 1, 22), cMid
+    LINE (0, 0)-(SCRW - 1, 28), cBg, BF
+    LINE (0, 28)-(SCRW - 1, 28), cMid
     COLOR cCore, cBg
     s1 = "P1[" + _TRIM$(STR$(pScore(1))) + "] A:"
     s1 = s1 + RIGHT$("0" + _TRIM$(STR$(pAng(1))), 2)
@@ -971,25 +971,25 @@ SUB DrawHud
     s2 = s2 + " P:" + RIGHT$("00" + _TRIM$(STR$(pPwr(2))), 3)
     _PRINTSTRING (SCRW - LEN(s2) * 8 - 6, 4), s2
 
-    ' Wind vector gauge centered at top
+    ' Wind vector gauge centered under top readout
     DIM wx AS INTEGER, wLen AS INTEGER, wStr AS STRING
     wx = SCRW \ 2
-    wLen = INT(wind * 0.65#)
-    LINE (wx - 44, 15)-(wx + 44, 15), cDim
-    LINE (wx, 11)-(wx, 19), cMid
-    IF wLen <> 0 THEN
-        LINE (wx, 15)-(wx + wLen, 15), cHi
-        IF wLen > 0 THEN
-            LINE (wx + wLen, 15)-(wx + wLen - 4, 12), cHi
-            LINE (wx + wLen, 15)-(wx + wLen - 4, 18), cHi
-        ELSE
-            LINE (wx + wLen, 15)-(wx + wLen + 4, 12), cHi
-            LINE (wx + wLen, 15)-(wx + wLen + 4, 18), cHi
-        END IF
-    END IF
+    wLen = INT(wind * 0.85#)
     wStr = "WIND " + _TRIM$(STR$(wind)) + "  SEED "
     wStr = wStr + _TRIM$(STR$(matchSeed))
     _PRINTSTRING (wx - LEN(wStr) * 4, 2), wStr
+    LINE (wx - 52, 22)-(wx + 52, 22), cDim
+    LINE (wx, 19)-(wx, 25), cMid
+    IF wLen <> 0 THEN
+        LINE (wx, 22)-(wx + wLen, 22), cHi
+        IF wLen > 0 THEN
+            LINE (wx + wLen, 22)-(wx + wLen - 4, 19), cHi
+            LINE (wx + wLen, 22)-(wx + wLen - 4, 25), cHi
+        ELSE
+            LINE (wx + wLen, 22)-(wx + wLen + 4, 19), cHi
+            LINE (wx + wLen, 22)-(wx + wLen + 4, 25), cHi
+        END IF
+    END IF
 
     ' Bottom status ticker
     LINE (0, SCRH - 16)-(SCRW - 1, SCRH - 1), cBg, BF
@@ -1099,7 +1099,7 @@ SUB RenderFrame
                 IF ax > SCRW - 36 THEN ax = SCRW - 36
                 alt = "^+" + _TRIM$(STR$(shotIy(i) - SCRH))
                 COLOR cHi, cBg
-                _PRINTSTRING (ax - 8, 25), alt
+                _PRINTSTRING (ax - 8, 31), alt
             ELSE
                 DrawFloppy shotIx(i), shotIy(i), ox, oy
             END IF
