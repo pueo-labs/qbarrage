@@ -125,6 +125,8 @@ To guarantee identical skylines, windows, and wind sequences across Windows, Lin
 
 Using the upper 15 bits avoids the low-bit periodicity of power-of-two LCGs. An initial seed `seed > 0` initializes `state_0 = seed mod 2^32`.
 
+In `QBARRAGE.BAS`, round `n` of a match starts from `seed + (n - 1) * 100003`. A round's skyline and wind therefore depend only on the match seed and the round number, not on how many throws came before, so two people who enter the same seed face the same rounds. Decoration such as sparks uses `RND` and never touches this generator. `NETPLAY.BAS` uses the same generator with simpler buildings, so one seed gives different skylines in the two programs; the server sends its skyline to every client.
+
 ### 1.9 Arena benchmark: paired rounds and the interval
 
 `netplay --bench` plays every skyline and wind twice with the rooftops swapped. The same rooftop throws first both times, so each side has the first throw once. The two rounds share their skyline and are not independent, so the unit of evidence is the skyline, not the round.
