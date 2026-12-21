@@ -2,7 +2,7 @@
 
 Built in verifiable waves, in order, each with runnable exit criteria. All waves follow the language rule and gates in [README.md](README.md) and [AGENTS.md](AGENTS.md).
 
-**CI.** Because this repository is public, GitHub Actions CI runs on GitHub-hosted runners (never self-hosted runners), unpacking the pinned QB64-PE v4.7.0-GLFW release in user space to compile every `.bas` program and run the auditor, proofreader, physics, AI, typesetter, and TCP protocol checks.
+**CI.** Because this repository is public, GitHub Actions CI runs on GitHub-hosted runners (never self-hosted runners), unpacking the pinned QB64-PE release (see the README) in user space on Linux, macOS and Windows to compile every `.bas` program and run the auditor, proofreader, physics, AI, typesetter, and TCP protocol checks.
 
 ## Wave 0 (Stage 0): docs, math, protocol, and design (done)
 
@@ -55,7 +55,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
   - Authoritative TCP server (`--serve port` headless and `--host port` interactive) speaking [docs/protocol.md](docs/protocol.md) v1, plus `--vs-ai [1|2|3]`, spectator `WATCH`, telnet `HELP`, `MAP` (ASCII skyline), and `PING`/`PONG`.
   - Loopback-only accept policy by default (`127.0.0.1` / `::1`), with explicit `--lan` and `--internet` opt-ins displaying plain cleartext/port notices.
   - Graphical phosphor client (`--join host:port`) reconstructing terrain from `SKY` and `CRATER` lines.
-- Automated TCP integration and fuzz tests (`test/test_netplay.py` + BASIC loopback unit test):
+- Automated TCP integration and fuzz tests (`test/test_netplay.mjs` + BASIC policy self-test):
   - Full match over loopback TCP, 1-byte fragmented stream delivery, Telnet IAC stripping, >120-byte/malformed lines returning `ERR` without crashing, and non-loopback address rejection before `HELLO`.
 
 **Exit:** full TCP match passes end-to-end; fragmentation, IAC, malformed-line, and loopback-policy tests all pass.
@@ -79,4 +79,11 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - `tools/typeset/typeset.mjs`: offline full-file diff proofreader embedded directly in `qbarrage-magazine.html`.
 - `docs/agent-guide.md`: complete guide for telnet players, spectators, benchmarks, and custom TCP agents.
 
+## Wave 9: current toolchain and macOS (done)
 
+- Move the pin from QB64-PE v4.7.0-GLFW to v4.8.1 and check every download against its published SHA-256.
+- Work around the upstream stale-object defect ([QB64pe issue 848](https://github.com/QB64-Phoenix-Edition/QB64pe/issues/848)) in both build scripts. Remove the workaround once a release contains the fix ([QB64pe pull request 851](https://github.com/QB64-Phoenix-Edition/QB64pe/pull/851)); review by Mar 31, 2027.
+- `verify-macos` CI job running the same `build.sh` as Linux.
+- Live accept-policy test on every OS: a connection from the machine's own non-loopback address is closed before `HELLO`.
+
+**Exit:** all three CI jobs pass on `main` with the pinned release.

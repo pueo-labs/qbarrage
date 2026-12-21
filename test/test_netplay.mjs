@@ -106,6 +106,43 @@ async function testPolicy() {
   console.log(`[ok] ${out}`);
 }
 
+// The host binds every interface, so a connection to this machine's own
+// non-loopback address reaches it with a non-loopback peer address. The
+// default policy must close it without sending a byte.
+async function testLoopbackPolicyLive() {
+  const addr = Object.values(os.networkInterfaces())
+    .flat()
+    .find((i) => i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254."))?.address;
+  if (!addr) throw new Error("no non-loopback IPv4 address: cannot check the accept policy");
+  const port = 41995;
+  const srv = await startServer(["--serve", String(port), "--seed", "5"]);
+  try {
+    const got = await new Promise((resolve, reject) => {
+      let bytes = 0;
+      const sock = net.createConnection({ host: addr, port, localAddress: addr });
+      const timer = setTimeout(() => reject(new Error("policy left a non-loopback peer connected")), 5000);
+      sock.on("data", (d) => (bytes += d.length));
+      sock.on("error", () => {});
+      sock.on("close", () => {
+        clearTimeout(timer);
+        resolve(bytes);
+      });
+    });
+    if (got !== 0) throw new Error(`non-loopback peer received ${got} bytes`);
+    await sleep(100);
+    if (!srv.getOut().includes("[drop] non-allowed peer before HELLO")) {
+      throw new Error(`no drop record: ${srv.getOut()}`);
+    }
+    const ok = new LineClient(port);
+    await ok.connect();
+    await ok.waitFor((l) => l === "HELLO qbarrage 1", "loopback HELLO after a drop");
+    ok.close();
+    console.log("[ok] live non-loopback peer closed before HELLO; loopback peer still served");
+  } finally {
+    srv.proc.kill();
+  }
+}
+
 async function testProtocolAndFuzz() {
   const port = 41992;
   const srv = await startServer(["--serve", String(port), "--seed", "4242", "--win-score", "1"]);
@@ -319,11 +356,17 @@ async function testArenaBench() {
 }
 
 async function main() {
-  await testPolicy();
-  await testArenaBench();
-  await testProtocolAndFuzz();
-  await testRealBotVsTelnetMatch();
-  await testExampleAgentVsServerAiAndKeepAlive();
+  // Each suite owns its port and server process, so they run side by side.
+  const results = await Promise.allSettled([
+    testPolicy(),
+    testArenaBench(),
+    testLoopbackPolicyLive(),
+    testProtocolAndFuzz(),
+    testRealBotVsTelnetMatch(),
+    testExampleAgentVsServerAiAndKeepAlive(),
+  ]);
+  const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);
+  if (failed.length > 0) throw new Error(failed.join("\n"));
   console.log("NETPLAY TESTS PASS (all suites green)");
 }
 
