@@ -58,7 +58,8 @@ compile_all \
     "QBARRAGE.BAS build/qbarrage" \
     "NETPLAY.BAS build/netplay" \
     "test/test_ballistics.bas build/test_ballistics" \
-    "test/test_ai.bas build/test_ai"
+    "test/test_ai.bas build/test_ai" \
+    "test/test_collision.bas build/test_collision"
 
 echo "=== Wave 1: Language-rule auditor ==="
 "$ROOT_DIR/build/audit"
@@ -86,6 +87,7 @@ done
 echo "=== Wave 3: Physics and AI tests ==="
 "$ROOT_DIR/build/test_ballistics"
 "$ROOT_DIR/build/test_ai"
+"$ROOT_DIR/build/test_collision"
 
 echo "=== Wave 4: Magazine listing typesetter ==="
 node "$ROOT_DIR/tools/typeset/typeset.mjs" --verify "$ROOT_DIR/build/proof"

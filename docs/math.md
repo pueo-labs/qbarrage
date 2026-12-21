@@ -33,16 +33,29 @@ which grows linearly in time. Semi-implicit Euler (velocity first) has error +a 
 
 **Determinism.** `SIN` and `COS` may differ in the last bits between C++ math libraries on different systems. In network play only the server simulates, so clients never need bit-identical results; they draw what the server reports.
 
-### 1.3 Collision without tunneling
+### 1.3 Collision: what the pixel walk guarantees
 
-Between t_k and t_(k+1) the floppy moves along a short parabolic arc. qbarrage replaces the arc by its chord and walks the chord one pixel at a time, testing each pixel against the skyline bitmap and both players' boxes.
+Call the unit square centered on integer pixel (i, j) a cell. Each tick the game rounds the exact position to a cell and walks from the previous cell to the new one, testing each cell against the skyline bitmap and both players' boxes. The walk follows the chord between the two cell **centers**, one step in x or one step in y at a time (4-connected). When the chord passes exactly through a corner the walk takes the y step first.
 
-Two bounds make this safe **[derived]**:
+The guarantee is about walls, not about every cell the true arc touches:
 
-1. **Pixel walking cannot skip a pixel.** The walk is 4-connected: each step moves one pixel in x or one pixel in y, choosing whichever boundary the chord crosses next. It therefore visits every pixel the chord passes through, and no one-pixel wall, straight or diagonal, can be jumped no matter how fast the throw. (An 8-connected line could slip between two diagonal pixels, which is why it is not used.)
-2. **The chord stays close to the arc.** For a quadratic path p(t) on an interval of length h, the largest distance between the curve and its chord is |p''| h^2 / 8. (Write p(t) - chord(t) = (1/2) p'' t (t - h); its magnitude peaks at t = h/2 with value |p''| h^2 / 8.) With |p''| <= sqrt(g^2 + W^2) ~= 209 px/s^2 and h = 1/60 s, the deviation is at most 0.0073 px.
+1. **No wall can be jumped [derived].** The walk is 4-connected, and a 4-connected path cannot get from one side of a one-pixel wall to the other without landing on it, even when the wall's pixels join only at corners. This holds at any speed. (An 8-connected line could slip between two diagonal pixels, which is why it is not used.)
+2. **The walk stays within one pixel of the arc [derived].** For a quadratic path p(t) on an interval of length h, the largest distance between the curve and its chord is |p''| h^2 / 8. With |p''| <= sqrt(g^2 + W^2) ~= 209 px/s^2 and h = 1/60 s, that is at most 0.0073 px. Rounding moves each end of the chord by at most 1/2 px per axis. So every point of the arc is within 0.5073 px per axis of the walked chord, and any cell the arc enters is either walked or directly next to a walked cell.
 
-So the drawn trail, the collision test and the true parabola agree to well under a pixel.
+**What it does not guarantee.** The arc can clip the corner of a cell the walk never tests, so a lone pixel can be missed, or hit one pixel early. The smallest case with a diagonal step: over one tick let x = 60 t and y = -(175/3) t - 100 t^2. The ends are exactly (0, 0) and (1, -1). At t = 1/120 s, x = 1/2 while y = -71/144 is still above -1/2, so the arc then spends about 0.12 ms inside cell (1, 0). The walk goes y first, through (0, -1), and never tests (1, 0).
+
+`test/test_collision.bas` measures the difference. It finds each cell crossing from the exact roots of x(t) = i + 1/2 and y(t) = j + 1/2, and counts a cell only if the arc spends time in its interior; touching an edge or a corner is not a visit. Measured on QB64-PE v4.8.1:
+
+| check | result |
+|---|---|
+| 4,600 legal throws, 2,888,098 cells entered by the arc | the walk skips 11.07% of them; every skipped cell is next to a walked one |
+| 2,976 chords against vertical, horizontal and diagonal one-pixel walls | 0 leaks |
+| 377 chords mirrored left to right | same cells, mirrored |
+| 4,800 throws at damaged skylines, both rules | same impact pixel 78.0%, within 1 px 98.2%, different outcome (who or what was hit) in 5 throws |
+
+A few grazing throws land far apart (456 px in the worst case), because one rule clips a roof edge that the other clears.
+
+**Decision [design].** The game keeps the discrete walk. It is short enough to type, uses integer cells that a reader can check by hand, treats both players identically, and is the same rule in `QBARRAGE.BAS` and in the server in `NETPLAY.BAS`. An exact quadratic walk would add root finding to the listing and change about one throw in a thousand.
 
 ### 1.4 Range on level ground, and the best angle with wind
 

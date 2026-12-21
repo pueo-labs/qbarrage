@@ -87,3 +87,10 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - Live accept-policy test on every OS: a connection from the machine's own non-loopback address is closed before `HELLO`.
 
 **Exit:** all three CI jobs pass on `main` with the pinned release.
+
+## Wave 10: collision guarantee (done)
+
+- `test/test_collision.bas` compares the game's rounded chord walk with the exact quadratic path: corner semantics, apex, one-pixel walls, craters, mirrored travel, and outcomes on damaged skylines.
+- [docs/math.md](docs/math.md) section 1.3 now states what the walk guarantees (no wall can be jumped, never more than one pixel from the arc) and what it does not (every cell the arc touches). The game rule is unchanged.
+
+**Exit:** the comparison runs in the build on every OS and the documented numbers match its output.
