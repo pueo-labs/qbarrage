@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Builds build/test_game.bas: every declaration and routine of the real
-// QBARRAGE.BAS, with its main loop replaced by test/game_driver.bas. The tests
-// therefore run the listing itself, not a copy, and need no window.
+// Builds build/test_game.bas and build/test_starter.bas: every declaration and
+// routine of the real listing, with its main loop replaced by a test driver.
+// The tests therefore run the listing itself, not a copy, and need no window.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,12 +14,18 @@ const cut = (text, mark) => {
   return parts;
 };
 
-const game = read("QBARRAGE.BAS");
-const [declarations, rest] = cut(game, "\nInitDefaults\nLoadSettings\n");
-const [, routines] = cut(rest, "\n' === PART 1:");
-const [main, helpers] = cut(read("test/game_driver.bas"), "\n' === DRIVER ROUTINES ===\n");
-fs.mkdirSync(path.join(root, "build"), { recursive: true });
-fs.writeFileSync(
-  path.join(root, "build", "test_game.bas"),
-  `$CONSOLE:ONLY\n${declarations.replace("$RESIZE:SMOOTH\n", "")}\n${main}\n' === PART 1:${routines}\n${helpers}`
+const join = (listing, from, to, driver, out, tweak = (t) => t) => {
+  const [declarations, rest] = cut(tweak(read(listing)), from);
+  const [, routines] = cut(rest, to);
+  const [main, helpers] = cut(read(driver), "\n' === DRIVER ROUTINES ===\n");
+  fs.mkdirSync(path.join(root, "build"), { recursive: true });
+  fs.writeFileSync(path.join(root, "build", out), `$CONSOLE:ONLY\n${declarations}\n${main}\n${to.trimStart()}${routines}\n${helpers}`);
+};
+
+join("QBARRAGE.BAS", "\nInitDefaults\nLoadSettings\n", "\n' === PART 1:", "test/game_driver.bas", "test_game.bas", (t) =>
+  t.replace("$RESIZE:SMOOTH\n", "")
+);
+// The starter paces itself by waiting; the test does not need to
+join("STARTER.BAS", "\nSCREEN _NEWIMAGE", "\nSUB SetColors\n", "test/starter_driver.bas", "test_starter.bas", (t) =>
+  t.replace("        _LIMIT 240\n", "").replace("    _DELAY .15\n", "")
 );

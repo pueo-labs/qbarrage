@@ -45,12 +45,14 @@ node "$ROOT_DIR/test/make_game_test.mjs"
 compile_all \
     "AUDIT.BAS build/audit" \
     "PROOF.BAS build/proof" \
+    "STARTER.BAS build/starter" \
     "QBARRAGE.BAS build/qbarrage" \
     "NETPLAY.BAS build/netplay" \
     "test/test_ballistics.bas build/test_ballistics" \
     "test/test_ai.bas build/test_ai" \
     "test/test_collision.bas build/test_collision" \
-    "build/test_game.bas build/test_game"
+    "build/test_game.bas build/test_game" \
+    "build/test_starter.bas build/test_starter"
 
 echo "=== Wave 1: Language-rule auditor ==="
 "$ROOT_DIR/build/audit"
@@ -80,6 +82,7 @@ echo "=== Wave 3: Physics and AI tests ==="
 "$ROOT_DIR/build/test_ai"
 "$ROOT_DIR/build/test_collision"
 "$ROOT_DIR/build/test_game"
+"$ROOT_DIR/build/test_starter"
 
 echo "=== Wave 4: Magazine listing typesetter ==="
 node "$ROOT_DIR/tools/typeset/typeset.mjs" --verify "$ROOT_DIR/build/proof"

@@ -9,6 +9,7 @@ qbarrage preserves a strict seam between the printable offline listing and the n
 | file | role | line limit | sockets |
 |---|---|---|---|
 | `QBARRAGE.BAS` | Type-in offline game (hot-seat and vs. AI) | <= 72 chars | forbidden |
+| `STARTER.BAS` | Two-page first listing: hot-seat duel, 105 lines | <= 72 chars | forbidden |
 | `PROOF.BAS` | Magazine proofreader with known-answer test | <= 72 chars | forbidden |
 | `NETPLAY.BAS` | Authoritative TCP host, headless server, and client | none | allowed |
 | `AUDIT.BAS` | Language-rule and formatting auditor (tooling) | none | forbidden |

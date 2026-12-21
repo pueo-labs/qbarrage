@@ -1,0 +1,105 @@
+OPTION _EXPLICIT
+' STARTER.BAS - Two rooftops, one floppy. Type this one first.
+' Take turns: enter an angle and a power, and hit the other roof.
+
+CONST GRAVITY = 200, GUST = 40, BLAST = 14, GOAL = 3
+CONST FULLPOWER = 357.77
+
+DIM SHARED roofX(1 TO 2), roofY(1 TO 2), score(1 TO 2), wind
+DIM SHARED ink AS _UNSIGNED LONG, wall AS _UNSIGNED LONG
+DIM SHARED trail AS _UNSIGNED LONG, night AS _UNSIGNED LONG
+DIM who, angle, power, loser
+
+SCREEN _NEWIMAGE(640, 400, 32)
+_TITLE "qbarrage starter"
+RANDOMIZE TIMER
+SetColors
+who = 1
+DO
+    BuildCity
+    DO
+        ShowTop "PLAYER" + STR$(who)
+        LOCATE 2, 2: INPUT "ANGLE (1-89)"; angle
+        LOCATE 2, 28: INPUT "POWER (1-100)"; power
+        loser = Throw(who, angle, power)
+        who = 3 - who
+    LOOP UNTIL loser > 0
+    score(3 - loser) = score(3 - loser) + 1
+    ShowTop "ROOFTOP" + STR$(loser) + " IS OFFLINE!"
+    SOUND 440, 4: SOUND 660, 8
+    _DELAY 2
+LOOP UNTIL score(1) = GOAL OR score(2) = GOAL
+ShowTop "PLAYER" + STR$(3 - loser) + " OWNS THE SKYLINE!"
+END
+
+SUB SetColors
+    ink = _RGB32(56, 248, 110)
+    wall = _RGB32(24, 100, 48)
+    trail = _RGB32(12, 60, 26)
+    night = _RGB32(2, 9, 4)
+END SUB
+
+SUB BuildCity
+    ' Ten towers. The players stand on the second and the ninth.
+    DIM i, top, p, x
+    LINE (0, 0)-(639, 399), night, BF
+    FOR i = 0 TO 9
+        top = 200 + INT(RND * 130)
+        LINE (i * 64, top)-(i * 64 + 62, 399), wall, BF
+        IF i = 1 OR i = 8 THEN
+            IF i = 1 THEN p = 1 ELSE p = 2
+            x = i * 64 + 31
+            roofX(p) = x: roofY(p) = top
+            LINE (x - 4, top - 12)-(x + 4, top - 1), ink, BF
+        END IF
+    NEXT i
+    wind = INT(RND * (2 * GUST + 1)) - GUST
+END SUB
+
+SUB ShowTop (msg AS STRING)
+    ' Two lines of text above the city
+    DIM w AS STRING
+    IF wind < 0 THEN w = "<-" ELSE w = "->"
+    LINE (0, 0)-(639, 33), night, BF
+    COLOR ink, night
+    LOCATE 1, 2: PRINT msg; "   WIND "; w; ABS(wind);
+    PRINT "  SCORE"; score(1); "-"; score(2);
+END SUB
+
+FUNCTION Throw (who, angle, power)
+    ' Flies one floppy. Returns the player who was hit, or 0.
+    DIM side, a, v, t, x, y, p, dx, dy, c AS _UNSIGNED LONG
+    IF who = 1 THEN side = 1 ELSE side = -1
+    a = angle * 3.14159 / 180
+    v = FULLPOWER * power / 100
+    DO
+        t = t + 1 / 240
+        x = roofX(who) + side * 9
+        x = x + side * v * COS(a) * t + wind * t * t / 2
+        y = roofY(who) - 15 - v * SIN(a) * t + GRAVITY * t * t / 2
+        IF x < 0 OR x > 639 OR y > 399 THEN EXIT FUNCTION
+        IF y > 34 THEN
+            c = POINT(x, y)
+            IF c = wall OR c = ink THEN EXIT DO
+            PSET (x, y), trail
+        END IF
+        _LIMIT 240
+    LOOP
+
+    ' Bang: a bright disc, then a hole in the skyline
+    Disc x, y, ink
+    _DELAY .15
+    Disc x, y, night
+    FOR p = 1 TO 2
+        dx = x - roofX(p): dy = y - (roofY(p) - 6)
+        IF SQR(dx * dx + dy * dy) < BLAST + 4 THEN Throw = p
+    NEXT p
+END FUNCTION
+
+SUB Disc (x, y, c AS _UNSIGNED LONG)
+    DIM row, half
+    FOR row = -BLAST TO BLAST
+        half = INT(SQR(BLAST * BLAST - row * row))
+        LINE (x - half, y + row)-(x + half, y + row), c
+    NEXT row
+END SUB

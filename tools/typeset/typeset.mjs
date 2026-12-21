@@ -15,7 +15,16 @@ const ROOT = path.resolve(
   ".."
 );
 const LISTING_DIR = path.join(ROOT, "listing");
-const TARGETS = ["PROOF.BAS", "QBARRAGE.BAS"];
+const TARGETS = ["STARTER.BAS", "PROOF.BAS", "QBARRAGE.BAS"];
+// One-line experiments printed after the starter. Line numbers are looked up,
+// and the build stops if a line no longer reads as printed.
+const EXPERIMENTS = [
+  ["GRAVITY = 200", "GRAVITY = 80", "Before you run it: will the same throw land nearer or farther? By how much? (On level ground the distance grows by 200 / 80.)"],
+  ["GUST = 40", "GUST = 0", "No wind. Find the angle that needs the least power to cross the city."],
+  ["BLAST = 14", "BLAST = 40", "Bigger holes. Who does this help, and why must you be careful near your own roof?"],
+  ["ink = _RGB32(56, 248, 110)", "ink = _RGB32(255, 178, 18)", "An amber monitor. Which other lines need a new color to match?"],
+  ["who = 3 - who", "IF loser = 0 THEN who = 3 - who", "Now whoever ended a round also starts the next one. Is that fair?"],
+];
 const PAGE_LEN = 55; // printed lines per page; PROOF.BAS uses the same number
 
 function isWordChar(code) {
@@ -137,6 +146,23 @@ function escHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
+function experimentsHtml(prog) {
+  const items = EXPERIMENTS.map(([from, to, ask]) => {
+    const at = prog.rows.filter((r) => r.raw.includes(from));
+    if (at.length !== 1) throw new Error(`experiment text ${from} is on ${at.length} lines of ${prog.name}`);
+    if (at[0].raw.replace(from, to).length > 72) throw new Error(`experiment ${to} is too wide`);
+    return `<li>Line ${at[0].lineNo}: change <code>${escHtml(from)}</code> to <code>${escHtml(to)}</code>. ${escHtml(ask)}</li>`;
+  }).join("\n        ");
+  return `
+    <div class="card">
+      <strong>CHANGE ONE LINE.</strong> Guess what will happen, run it, then put the line back.
+      <ol>
+        ${items}
+      </ol>
+      <strong>YOUR TURN.</strong> Let the computer throw for player 2. Which lines ask for the angle and the power? What could answer instead of a person?
+    </div>`;
+}
+
 function buildHtmlMagazine(progs) {
   const tocItems = progs
     .map(
@@ -175,7 +201,7 @@ function buildHtmlMagazine(progs) {
     <div class="card">
       <strong>PROGRAM CHECKSUM CARD (${escHtml(p.name)}):</strong>
       S1 = <code>${p.s1}</code> | S2 = <code>${p.s2}</code> | LINES = <code>${p.lineCount}</code>
-    </div>
+    </div>${p.name === "STARTER.BAS" ? experimentsHtml(p) : ""}
   </section>`;
     })
     .join("\n");
@@ -213,7 +239,7 @@ function buildHtmlMagazine(progs) {
   #fullOut { white-space: pre-wrap; }
   .listing-section { page-break-before: always; }
   @media print {
-    body, body.amber, body.paper { background: #fff; color: #000; max-width: none; margin: 10mm; }
+    body, body.amber, body.paper { background: #fff; color: #000; max-width: none; margin: 10mm; font-size: 9.5pt; }
     header, .sidebar, pre.listing, .card { background: #fff; color: #000; border-color: #000; }
     h1, h2, h3, .lead, .chk, a { color: #000; }
     .ln { color: #555; }
@@ -268,16 +294,18 @@ function buildHtmlMagazine(progs) {
       <strong>Mouse Drag / Wheel:</strong> Direct aim &amp; power<br>
       <strong>Space / Enter:</strong> Throw floppy<br>
       <strong>Z / X / V / B:</strong> 360K / 1.44M / RAID / ZIP skip<br>
-      <strong>P / C / G / M / H:</strong> Palette / CRT / Ghost / Mute / Help</p>
+      <strong>P / C / G / M / H:</strong> Palette / CRT / Ghost / Mute / Help<br>
+      <strong>F / E:</strong> Reduced motion / Type a seed (title)</p>
     </div>
   </div>
 
   <div class="sidebar">
     <h3>HOW TO TYPE AND PROOFREAD</h3>
     <ol>
-      <li>Type <strong>Listing 1 (PROOF.BAS)</strong> first and compile with <code>qb64pe -x PROOF.BAS -o proof</code>.</li>
+      <li>Start with <strong>Listing 1 (STARTER.BAS)</strong>: two pages, a complete game for two. Compile with <code>qb64pe -x STARTER.BAS -o starter</code> and play. If it does not compile, compare the line the compiler names with the page.</li>
+      <li>Before the long listing, type <strong>Listing 2 (PROOF.BAS)</strong>, the proofreader, and compile with <code>qb64pe -x PROOF.BAS -o proof</code>.</li>
       <li>Run <code>proof --selftest</code>. It checks <code>10 PRINT "SYSOP READY"</code> and must print <code>SELFTEST PASS (sample=F45)</code>.</li>
-      <li>Type <strong>Listing 2 (QBARRAGE.BAS)</strong>, then run <code>proof QBARRAGE.BAS</code> and compare every 3-hex code plus the final <code>S1</code> and <code>S2</code> program card.</li>
+      <li>Type <strong>Listing 3 (QBARRAGE.BAS)</strong>, then run <code>proof QBARRAGE.BAS</code> and compare every 3-hex code plus the final <code>S1</code> and <code>S2</code> program card.</li>
       <li>If the third hex digit disagrees, line length changed (dropped or extra character). If only the first two digits disagree, look for a wrong character or adjacent swap. If a line fails twice, retype the whole line cleanly.</li>
     </ol>
     <h3>WHEN THE CODES STOP MATCHING</h3>
@@ -298,6 +326,7 @@ function buildHtmlMagazine(progs) {
     <hr style="border-color:var(--dim);margin:12px 0;">
     <p style="margin:0 0 6px 0;">Check a whole typed file against the magazine checksum card:
       <select id="progSel" onchange="checkWholeFile()" style="background:var(--codebg);color:var(--hi);border:1px solid var(--fg);font-family:inherit;padding:2px 6px;">
+        <option value="STARTER.BAS">STARTER.BAS</option>
         <option value="PROOF.BAS">PROOF.BAS</option>
         <option value="QBARRAGE.BAS" selected>QBARRAGE.BAS</option>
       </select>
