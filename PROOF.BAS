@@ -3,6 +3,14 @@ OPTION _EXPLICIT
 ' PROOF.BAS - Magazine proofreader for qbarrage (docs/math.md)
 ' Every line is <= 72 characters. Pure QB64-PE BASIC, offline.
 
+CONST PAGELEN = 55 ' printed lines per magazine page
+CONST REACH = 60 ' how far the guide looks for the next match
+CONST SYNCLEN = 4 ' matching codes in a row that count as back on track
+
+REDIM SHARED tCode(1 TO 1) AS STRING ' codes of the typed file
+REDIM SHARED pCode(1 TO 1) AS STRING ' codes of the printed sheet
+DIM SHARED tN AS LONG, pN AS LONG
+
 CHDIR _STARTDIR$
 
 IF _COMMANDCOUNT = 0 THEN
@@ -21,6 +29,15 @@ IF arg1 = "--selftest" THEN
     IF RunSelfTest% THEN SYSTEM 0 ELSE SYSTEM 1
 ELSEIF arg1 = "--codes" AND _COMMANDCOUNT >= 2 THEN
     PrintReport COMMAND$(2), -1
+    SYSTEM 0
+ELSEIF arg1 = "--pages" AND _COMMANDCOUNT >= 2 THEN
+    PrintReport COMMAND$(2), -2
+    SYSTEM 0
+ELSEIF arg1 = "--page" AND _COMMANDCOUNT >= 3 THEN
+    DIM pageNo AS LONG
+    pageNo = VAL(COMMAND$(2))
+    IF pageNo < 1 THEN PRINT "ERROR: pages start at 1": SYSTEM 2
+    PrintReport COMMAND$(3), pageNo
     SYSTEM 0
 ELSEIF arg1 = "--check" AND _COMMANDCOUNT >= 3 THEN
     IF CheckAgainstSheet%(COMMAND$(2), COMMAND$(3)) THEN
@@ -119,38 +136,173 @@ FUNCTION StripCR$ (s AS STRING)
     END IF
 END FUNCTION
 
-SUB PrintReport (path AS STRING, compact AS INTEGER)
+FUNCTION Num$ (v AS LONG)
+    Num$ = _TRIM$(STR$(v))
+END FUNCTION
+
+SUB PrintReport (path AS STRING, mode AS LONG)
+    ' mode 0 = every line, -1 = codes only, -2 = page checkpoints only,
+    ' 1 and up = that printed page only
     IF NOT _FILEEXISTS(path) THEN
         PRINT "ERROR: file not found: " + path
         SYSTEM 2
     END IF
     DIM fh AS LONG, ln AS LONG, c AS LONG, s1 AS LONG, s2 AS LONG
-    DIM raw AS STRING, code AS STRING
+    DIM raw AS STRING, code AS STRING, pg AS LONG
     fh = FREEFILE
     OPEN path FOR INPUT AS #fh
     DO WHILE NOT EOF(fh)
         LINE INPUT #fh, raw
         raw = StripCR$(raw)
         ln = ln + 1
+        pg = (ln - 1) \ PAGELEN + 1
         LineProof raw, c, code
         s1 = (s1 + c) MOD 251
         s2 = (s2 + s1) MOD 251
-        IF compact THEN
-            PRINT _TRIM$(STR$(ln)) + " " + code
-        ELSE
-            DIM pad AS STRING
-            pad = RIGHT$("   " + _TRIM$(STR$(ln)), 4)
-            PRINT pad + ": " + code + " | " + raw
+        IF mode = -1 THEN
+            PRINT Num$(ln) + " " + code
+        ELSEIF mode = 0 OR mode = pg THEN
+            PRINT RIGHT$("   " + Num$(ln), 4) + ": " + code;
+            PRINT " | " + raw
+        END IF
+        IF ln MOD PAGELEN = 0 THEN
+            IF mode = 0 OR mode = -2 OR mode = pg THEN
+                PRINT "PAGE " + Num$(pg) + " CHECKPOINT @ LINE ";
+                PRINT Num$(ln) + ": S1=" + Hex2$(s1);
+                PRINT " S2=" + Hex2$(s2)
+            END IF
         END IF
     LOOP
     CLOSE #fh
-    DIM lnS AS STRING: lnS = _TRIM$(STR$(ln))
-    IF compact THEN
-        PRINT "PROG " + Hex2$(s1) + " " + Hex2$(s2) + " " + lnS
+    IF mode = -1 THEN
+        PRINT "PROG " + Hex2$(s1) + " " + Hex2$(s2) + " " + Num$(ln)
     ELSE
         PRINT "PROG S1=" + Hex2$(s1) + " S2=" + Hex2$(s2);
-        PRINT " LINES=" + lnS
+        PRINT " LINES=" + Num$(ln)
     END IF
+END SUB
+
+' --- RECOVERY GUIDE: where a line was dropped, added or mistyped ---
+
+FUNCTION Where$ (j AS LONG)
+    DIM s AS STRING
+    s = "(page " + Num$((j - 1) \ PAGELEN + 1)
+    Where$ = s + " row " + Num$((j - 1) MOD PAGELEN + 1) + ")"
+END FUNCTION
+
+FUNCTION Span$ (word AS STRING, a AS LONG, b AS LONG)
+    IF a = b THEN
+        Span$ = word + " " + Num$(a)
+    ELSE
+        Span$ = word + "s " + Num$(a) + "-" + Num$(b)
+    END IF
+END FUNCTION
+
+FUNCTION InSync% (i AS LONG, j AS LONG)
+    DIM k AS LONG
+    InSync% = 0
+    FOR k = 0 TO SYNCLEN - 1
+        IF i + k > tN AND j + k > pN THEN EXIT FOR
+        IF i + k > tN OR j + k > pN THEN EXIT FUNCTION
+        IF tCode(i + k) <> pCode(j + k) THEN EXIT FUNCTION
+    NEXT k
+    InSync% = -1
+END FUNCTION
+
+SUB PrintGuide
+    ' Advice only. The codes and S1/S2 alone decide PASS or FAIL.
+    DIM i AS LONG, j AS LONG, a AS LONG, b AS LONG, w AS LONG
+    DIM c AS LONG, ta AS LONG, tb AS LONG, maxB AS LONG, lo AS LONG
+    DIM found AS LONG, okRun AS LONG, hints AS LONG, s AS STRING
+    PRINT "GUIDE (rows are yours, lines are printed)"
+    i = 1: j = 1
+    DO WHILE i <= tN OR j <= pN
+        IF i <= tN AND j <= pN THEN
+            IF tCode(i) = pCode(j) THEN
+                i = i + 1: j = j + 1: okRun = okRun + 1
+                _CONTINUE
+            END IF
+        END IF
+        IF hints >= 8 THEN
+            PRINT "MORE: fix these first, then check again."
+            EXIT DO
+        END IF
+        found = 0: maxB = 1
+        IF i > tN THEN
+            a = 0: b = pN - j + 1: found = 1
+        ELSEIF j > pN THEN
+            a = tN - i + 1: b = 0: found = 1
+        ELSE
+            FOR w = 1 TO REACH
+                FOR c = -w TO w
+                    ta = w: tb = w
+                    IF c < 0 THEN ta = w + c
+                    IF c > 0 THEN tb = w - c
+                    IF i + ta <= tN + 1 AND j + tb <= pN + 1 THEN
+                        IF InSync%(i + ta, j + tb) THEN
+                            found = found + 1
+                            IF found = 1 THEN a = ta: b = tb
+                            IF tb > maxB THEN maxB = tb
+                        END IF
+                    END IF
+                NEXT c
+                IF found > 0 THEN EXIT FOR
+            NEXT w
+        END IF
+        IF found = 0 THEN
+            PRINT "LOST: nothing lines up from printed line ";
+            PRINT Num$(j) + " " + Where$(j) + "."
+            EXIT DO
+        END IF
+        hints = hints + 1
+        IF found > 1 THEN
+            PRINT "UNCLEAR: repeated codes allow " + Num$(found);
+            PRINT " readings near row " + Num$(i) + "."
+            s = Span$("printed line", j, j + maxB - 1)
+            PRINT "  Compare " + s + " " + Where$(j) + " by eye."
+            hints = hints + 1
+        ELSEIF a = 0 THEN
+            lo = j
+            DO WHILE j - lo < okRun
+                IF pCode(lo - 1) <> pCode(lo - 1 + b) THEN EXIT DO
+                lo = lo - 1
+            LOOP
+            s = Span$("printed line", lo, j + b - 1)
+            IF lo < j THEN s = Num$(b) + " of " + s
+            PRINT "MISSING: " + s + " " + Where$(lo) + "."
+            IF lo < j THEN PrintRepeatNote: hints = hints + 1
+        ELSEIF b = 0 THEN
+            lo = i
+            DO WHILE i - lo < okRun
+                IF tCode(lo - 1) <> tCode(lo - 1 + a) THEN EXIT DO
+                lo = lo - 1
+            LOOP
+            s = "your " + Span$("row", lo, i + a - 1) + ", "
+            IF lo < i THEN s = Num$(a) + " of " + s
+            IF j > pN THEN
+                s = s + "after the last printed line"
+            ELSE
+                s = s + "before printed line " + Num$(j)
+                s = s + " " + Where$(j)
+            END IF
+            PRINT "EXTRA: " + s + "."
+            IF lo < i THEN PrintRepeatNote: hints = hints + 1
+        ELSE
+            s = "your " + Span$("row", i, i + a - 1)
+            IF a = b THEN
+                s = "RETYPE: " + s + ", "
+            ELSE
+                s = "COMPARE: " + s + " with "
+            END IF
+            s = s + Span$("printed line", j, j + b - 1)
+            PRINT s + " " + Where$(j) + "."
+        END IF
+        i = i + a: j = j + b: okRun = 0
+    LOOP
+END SUB
+
+SUB PrintRepeatNote
+    PRINT "  Their codes repeat, so compare them all by eye."
 END SUB
 
 FUNCTION CheckAgainstSheet% (srcPath AS STRING, chkPath AS STRING)
@@ -158,7 +310,6 @@ FUNCTION CheckAgainstSheet% (srcPath AS STRING, chkPath AS STRING)
         PRINT "ERROR: missing source or checksum file"
         CheckAgainstSheet% = 0: EXIT FUNCTION
     END IF
-    DIM expCodes() AS STRING, expCount AS LONG
     DIM expS1 AS STRING, expS2 AS STRING, expLines AS LONG
     DIM fh AS LONG, lineIn AS STRING, p1 AS LONG, p2 AS LONG
     fh = FREEFILE
@@ -177,49 +328,64 @@ FUNCTION CheckAgainstSheet% (srcPath AS STRING, chkPath AS STRING)
         ELSEIF LEN(lineIn) > 0 THEN
             p1 = INSTR(lineIn, " ")
             IF p1 > 0 THEN
-                expCount = expCount + 1
-                REDIM _PRESERVE expCodes(1 TO expCount) AS STRING
-                expCodes(expCount) = _TRIM$(MID$(lineIn, p1 + 1))
+                pN = pN + 1
+                REDIM _PRESERVE pCode(1 TO pN) AS STRING
+                pCode(pN) = _TRIM$(MID$(lineIn, p1 + 1))
             END IF
         END IF
     LOOP
     CLOSE #fh
 
-    DIM ln AS LONG, c AS LONG, s1 AS LONG, s2 AS LONG, errs AS LONG
+    DIM c AS LONG, s1 AS LONG, s2 AS LONG, errs AS LONG, ln AS LONG
     DIM raw AS STRING, code AS STRING, want AS STRING, hint AS STRING
     fh = FREEFILE
     OPEN srcPath FOR INPUT AS #fh
     DO WHILE NOT EOF(fh)
         LINE INPUT #fh, raw
-        raw = StripCR$(raw)
-        ln = ln + 1
-        LineProof raw, c, code
+        LineProof StripCR$(raw), c, code
         s1 = (s1 + c) MOD 251
         s2 = (s2 + s1) MOD 251
-        IF ln <= expCount THEN
-            want = expCodes(ln)
-            IF code <> want THEN
-                errs = errs + 1
+        tN = tN + 1
+        REDIM _PRESERVE tCode(1 TO tN) AS STRING
+        tCode(tN) = code
+        want = ""
+        IF tN <= pN THEN want = pCode(tN)
+        IF code <> want THEN errs = errs + 1
+    LOOP
+    CLOSE #fh
+    IF errs > 0 OR tN <> pN THEN PrintGuide
+
+    ' Row by row list, cut short so the guide stays on the screen
+    DIM shown AS LONG
+    FOR ln = 1 TO tN
+        code = tCode(ln)
+        want = ""
+        IF ln <= pN THEN want = pCode(ln)
+        IF code <> want THEN
+            shown = shown + 1
+            IF shown > 10 THEN
+                PRINT "... and " + Num$(errs - 10) + " more rows differ"
+                EXIT FOR
+            END IF
+            IF ln > pN THEN
+                PRINT "EXTRA line " + Num$(ln) + ": " + code
+            ELSE
                 IF RIGHT$(code, 1) <> RIGHT$(want, 1) THEN
                     hint = "length changed: dropped/extra char"
                 ELSE
                     hint = "same length: typo or swapped chars"
                 END IF
-                PRINT "MISMATCH line " + _TRIM$(STR$(ln));
+                PRINT "MISMATCH line " + Num$(ln);
                 PRINT ": got " + code + " want " + want;
                 PRINT " (" + hint + ")"
             END IF
-        ELSE
-            errs = errs + 1
-            PRINT "EXTRA line " + _TRIM$(STR$(ln)) + ": " + code
         END IF
-    LOOP
-    CLOSE #fh
+    NEXT ln
 
-    IF ln <> expLines THEN
+    IF tN <> expLines THEN
         errs = errs + 1
-        PRINT "LINE COUNT mismatch: got " + _TRIM$(STR$(ln));
-        PRINT " want " + _TRIM$(STR$(expLines))
+        PRINT "LINE COUNT mismatch: got " + Num$(tN);
+        PRINT " want " + Num$(expLines)
     END IF
     IF Hex2$(s1) <> expS1 OR Hex2$(s2) <> expS2 THEN
         errs = errs + 1
@@ -228,11 +394,11 @@ FUNCTION CheckAgainstSheet% (srcPath AS STRING, chkPath AS STRING)
         PRINT " S2=" + expS2
     END IF
     IF errs = 0 THEN
-        PRINT "PROOF CHECK PASS (" + _TRIM$(STR$(ln)) + " lines, ";
+        PRINT "PROOF CHECK PASS (" + Num$(tN) + " lines, ";
         PRINT "S1=" + Hex2$(s1) + " S2=" + Hex2$(s2) + ")"
         CheckAgainstSheet% = -1
     ELSE
-        PRINT "PROOF CHECK FAIL (" + _TRIM$(STR$(errs)) + " issue(s))"
+        PRINT "PROOF CHECK FAIL (" + Num$(errs) + " issue(s))"
         CheckAgainstSheet% = 0
     END IF
 END FUNCTION

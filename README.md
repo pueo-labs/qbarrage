@@ -31,7 +31,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 - **Exact, explainable physics:** closed-form parabolic flight with wind and gravity, a 4-connected pixel walk that no one-pixel wall can leak through, and reproducible integer disc craters ([docs/math.md](docs/math.md)).
 - **Warm phosphor CRT look:** 640x400 32-bit renderer with live-switchable P1 Green or P3 Amber palettes, phosphor horizon haze, parallax background city silhouette, glowing crescent moon, cross-twinkle stars, optional scanlines, Art-Deco setbacks, destructible lit office windows, water towers, pulsing satellite dishes, blinking antennas, an animated rooftop windsock, expressive ducking/celebrating sysops, detailed 5.25-inch floppies, cooling fireballs, floating impact popups, oscilloscope console HUD (score LEDs, power bars, wind chevrons), block-pixel title banner with live attract mode, and previous-shot ghost arcs. No neon, no magenta.
 - **Modern controls and modes:** hot-seat 2-player or vs. 3-tier built-in Sysop AI (`300 BAUD`, `2400 BAUD`, `56K`), unified numeric (`0-9` + `Tab`), arrow/WASD, and mouse drag-to-fire controls with a 4-dot live physics launch preview, in-game `H` quick help, deterministic match seeds, Match End telemetry card + `L` replay log export, procedural `_SNDRAW` retro synth audio, plus Classic (`360K`) and Arsenal (`360K`, `1.44M`, `RAID`, `ZIP` elastic skipper) rulesets ([docs/design.md](docs/design.md)).
-- **The type-in edition:** `QBARRAGE.BAS` and `PROOF.BAS` are formatted as a magazine listing with every line at most 72 characters, accompanied by a three-character proof code per line and a whole-program Fletcher-251 code. `PROOF.BAS` verifies your typed listing and pinpoints typos; the printable HTML magazine issue also includes an offline single-line and full-file diff proofreader plus P1 Green / P3 Amber / Paper switcher.
+- **The type-in edition:** `QBARRAGE.BAS` and `PROOF.BAS` are formatted as a magazine listing with every line at most 72 characters, accompanied by a three-character proof code per line and a whole-program Fletcher-251 code. `PROOF.BAS` verifies your typed listing, names the page and row of a typo or a dropped or extra line, and prints page checkpoints to compare with the paper copy; the printable HTML magazine issue also includes an offline single-line and full-file diff proofreader plus P1 Green / P3 Amber / Paper switcher.
 - **The network chapter:** `NETPLAY.BAS`, separate from the offline type-in core, adds an authoritative plain-text TCP server (`--serve`, `--vs-ai`, `--keep-alive`, `--log`, `WATCH`, `HELP`/`MAP`/`STATUS`), an ANSI phosphor terminal client (`--join --ansi` / `--amber`) with trajectory arc rendering, a spectator terminal (`--watch`), a built-in `--bot` client, an automated arena benchmark (`--bench`), and a zero-dependency reference agent in [tools/example-agent/](tools/example-agent/README.md) ([docs/protocol.md](docs/protocol.md), [docs/agent-guide.md](docs/agent-guide.md)).
 
 ## The language rule
@@ -50,7 +50,9 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 ```sh
 ./build.sh                             # compile all programs, audit, test, typeset
 ./build/qbarrage                       # offline hot-seat or versus the computer
-./build/proof QBARRAGE.BAS             # verify proof codes on a typed listing
+./build/proof QBARRAGE.BAS             # print the proof code of every typed line
+./build/proof --pages QBARRAGE.BAS     # one checkpoint per printed page
+./build/proof --check QBARRAGE.BAS listing/QBARRAGE.chk  # find mistakes against the sheet
 ./build/netplay --serve 4000           # headless loopback-only TCP server
 ./build/netplay --join 127.0.0.1:4000 --ansi   # phosphor ANSI terminal client
 ./build/netplay --bench 20 --t1 2 --t2 3       # automated AI arena benchmark

@@ -98,6 +98,9 @@ Invoke-Check "$RootDir\build\test_collision.exe"
 Write-Host "=== Wave 4: Magazine listing typesetter ==="
 Invoke-Check node @("$RootDir\tools\typeset\typeset.mjs", "--verify", $Proof)
 
+Write-Host "=== Wave 11: Recovery guide ==="
+Invoke-Check node @("$RootDir\test\test_proof.mjs", $Proof)
+
 Write-Host "=== Wave 5: NETPLAY network chapter ==="
 Invoke-Check node @("$RootDir\test\test_netplay.mjs", "$RootDir\build\netplay.exe")
 

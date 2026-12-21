@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { recoveryGuide } from "./guide.mjs";
 
 const ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")),
@@ -15,6 +16,7 @@ const ROOT = path.resolve(
 );
 const LISTING_DIR = path.join(ROOT, "listing");
 const TARGETS = ["PROOF.BAS", "QBARRAGE.BAS"];
+const PAGE_LEN = 55; // printed lines per page; PROOF.BAS uses the same number
 
 function isWordChar(code) {
   return (
@@ -99,17 +101,16 @@ function analyzeProgram(filePath) {
 function formatTextListing(prog) {
   const out = [];
   const rule = "=".repeat(86);
-  const pageLen = 55;
   out.push(rule);
   out.push(`QBARRAGE MAGAZINE TYPE-IN LISTING :: ${prog.name}`);
   out.push(`LINES: ${prog.lineCount}   PROGRAM CODE: S1=${prog.s1}  S2=${prog.s2}`);
   out.push(rule);
   for (let i = 0; i < prog.rows.length; i++) {
     const r = prog.rows[i];
-    if (i > 0 && i % pageLen === 0) {
+    if (i > 0 && i % PAGE_LEN === 0) {
       const prev = prog.rows[i - 1];
       out.push("-".repeat(86));
-      out.push(`  PAGE CHECKPOINT @ LINE ${prev.lineNo}: S1=${hex2(prev.s1)}  S2=${hex2(prev.s2)}`);
+      out.push(`  PAGE ${i / PAGE_LEN} CHECKPOINT @ LINE ${prev.lineNo}: S1=${hex2(prev.s1)} S2=${hex2(prev.s2)}`);
       out.push("-".repeat(86));
     }
     const num = String(r.lineNo).padStart(4, " ");
@@ -147,19 +148,30 @@ function buildHtmlMagazine(progs) {
 
   const sections = progs
     .map((p, idx) => {
-      const linesHtml = p.rows
-        .map(
-          (r) =>
-            `<span class="ln">${String(r.lineNo).padStart(4, " ")}</span> ` +
-            `<span class="src">${escHtml(r.raw.padEnd(72, " "))}</span> ` +
-            `<span class="chk">${r.code}</span>`
-        )
-        .join("\n");
+      const pageCount = Math.ceil(p.lineCount / PAGE_LEN);
+      const pagesHtml = Array.from({ length: pageCount }, (_, pg) => {
+        const rows = p.rows.slice(pg * PAGE_LEN, (pg + 1) * PAGE_LEN);
+        const last = rows[rows.length - 1];
+        const body = rows
+          .map(
+            (r) =>
+              `<span class="ln">${String(r.lineNo).padStart(4, " ")}</span> ` +
+              `<span class="src">${escHtml(r.raw.padEnd(72, " "))}</span> ` +
+              `<span class="chk">${r.code}</span>`
+          )
+          .join("\n");
+        const head = `${escHtml(p.name)} page ${pg + 1} of ${pageCount}, lines ${rows[0].lineNo}-${last.lineNo}`;
+        const foot =
+          rows.length === PAGE_LEN
+            ? `PAGE ${pg + 1} CHECKPOINT @ LINE ${last.lineNo}: S1=${hex2(last.s1)} S2=${hex2(last.s2)}`
+            : `END @ LINE ${last.lineNo}: S1=${p.s1} S2=${p.s2}`;
+        return `<div class="page"><p class="page-head">${head}</p><pre class="listing">${body}</pre><p class="page-foot">${foot}</p></div>`;
+      }).join("\n");
       return `
   <section class="listing-section" id="listing-${idx + 1}">
     <h2>Listing ${idx + 1}: ${escHtml(p.name)}</h2>
     <p class="meta">Lines: <strong>${p.lineCount}</strong> | Program Checksum: <strong>S1=${p.s1} S2=${p.s2}</strong> | Max width: 72 columns</p>
-    <pre class="listing">${linesHtml}</pre>
+    ${pagesHtml}
     <div class="card">
       <strong>PROGRAM CHECKSUM CARD (${escHtml(p.name)}):</strong>
       S1 = <code>${p.s1}</code> | S2 = <code>${p.s2}</code> | LINES = <code>${p.lineCount}</code>
@@ -196,6 +208,9 @@ function buildHtmlMagazine(progs) {
   .ln { color: var(--mid); user-select: none; }
   .chk { color: var(--hi); font-weight: bold; }
   .card { border: 1px dashed var(--fg); padding: 10px 14px; margin: 12px 0 28px 0; background: var(--panel); }
+  .page-head, .page-foot { margin: 4px 0; font-size: 12px; color: var(--hi); }
+  .page-foot { margin-bottom: 18px; font-weight: bold; }
+  #fullOut { white-space: pre-wrap; }
   .listing-section { page-break-before: always; }
   @media print {
     body, body.amber, body.paper { background: #fff; color: #000; max-width: none; margin: 10mm; }
@@ -203,7 +218,9 @@ function buildHtmlMagazine(progs) {
     h1, h2, h3, .lead, .chk, a { color: #000; }
     .ln { color: #555; }
     .toolbar, .proof-box { display: none; }
-    pre.listing { font-size: 8.5pt; line-height: 1.2; }
+    .page { break-after: page; }
+    .page-head, .page-foot { color: #000; }
+    pre.listing { font-size: 8.5pt; line-height: 1.2; overflow: visible; }
   }
 </style>
 </head>
@@ -263,6 +280,15 @@ function buildHtmlMagazine(progs) {
       <li>Type <strong>Listing 2 (QBARRAGE.BAS)</strong>, then run <code>proof QBARRAGE.BAS</code> and compare every 3-hex code plus the final <code>S1</code> and <code>S2</code> program card.</li>
       <li>If the third hex digit disagrees, line length changed (dropped or extra character). If only the first two digits disagree, look for a wrong character or adjacent swap. If a line fails twice, retype the whole line cleanly.</li>
     </ol>
+    <h3>WHEN THE CODES STOP MATCHING</h3>
+    <p>One dropped line moves every line after it, so hundreds of codes can disagree over a single mistake. Look for the first bad page, not for the longest list.</p>
+    <ol>
+      <li>Run <code>proof --pages QBARRAGE.BAS</code>. It prints one checkpoint per page. Compare them with the checkpoint printed at the foot of each page here and stop at the first one that differs.</li>
+      <li>Run <code>proof --page 15 QBARRAGE.BAS</code> with that page number. It shows your rows with their codes. Read down the page to the first code that differs.</li>
+      <li>If your next few codes match the page one line further down, you dropped a line: type it in. If they match one line further up, you have an extra line. If only that one code differs, retype that line.</li>
+      <li>Save and go back to step 1. Your row numbers match the printed line numbers again up to the next mistake.</li>
+    </ol>
+    <p>If you also have the checksum sheet <code>QBARRAGE.chk</code>, <code>proof --check QBARRAGE.BAS QBARRAGE.chk</code> does the search for you and names the page and row. Its guide is advice: only matching codes, S1 and S2 make a PASS.</p>
   </div>
 
   <div class="sidebar proof-box">
@@ -292,8 +318,9 @@ const SHEETS = ${JSON.stringify(
 function isWord(a){return(a>=65&&a<=90)||(a>=48&&a<=57)||a===36||a===37||a===38||a===33||a===35;}
 function normLine(raw){let o="",inQ=false,pend=false,lastA=0;for(let i=0;i<raw.length;i++){const ch=raw[i];let a=ch.charCodeAt(0);if(a===34){inQ=!inQ;pend=false;o+=ch;lastA=a;}else if(inQ){o+=ch;lastA=a;}else if(a===32||a===9){pend=true;}else{if(a>=97&&a<=122)a-=32;if(pend&&o.length>0&&isWord(lastA)&&isWord(a))o+=" ";pend=false;o+=String.fromCharCode(a);lastA=a;}}return o;}
 function lineProof(raw){const n=normLine(raw);let c=0;for(let i=0;i<n.length;i++)c=(c+(i+1)*n.charCodeAt(i))%251;return{n,c,code:c.toString(16).toUpperCase().padStart(2,"0")+(n.length%16).toString(16).toUpperCase()};}
+${recoveryGuide.toString()}
 function updateProof(){const raw=document.getElementById("proofInput").value;const p=lineProof(raw);document.getElementById("proofOut").innerHTML="Proof code: <strong>"+p.code+"</strong> | Length: "+raw.length+"/72 | Normalized: <code>"+p.n.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</code>";}
-function checkWholeFile(){const txt=document.getElementById("fullInput").value;const out=document.getElementById("fullOut");if(!txt.trim()){out.textContent="";return;}const key=document.getElementById("progSel").value;const sheet=SHEETS[key];const lines=txt.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");if(lines.length&&lines[lines.length-1]==="")lines.pop();let s1=0,s2=0,bad=[];for(let i=0;i<lines.length;i++){const p=lineProof(lines[i]);s1=(s1+p.c)%251;s2=(s2+s1)%251;if(i>=sheet.codes.length||p.code!==sheet.codes[i])bad.push("Line "+(i+1)+": got "+p.code+" want "+(sheet.codes[i]||"EOF"));}const h1=s1.toString(16).toUpperCase().padStart(2,"0"),h2=s2.toString(16).toUpperCase().padStart(2,"0");if(bad.length===0&&lines.length===sheet.codes.length&&h1===sheet.s1&&h2===sheet.s2){out.innerHTML="<strong>PASS:</strong> "+lines.length+" lines verified (S1="+h1+", S2="+h2+").";}else{out.innerHTML="<strong>MISMATCH:</strong> "+lines.length+"/"+sheet.codes.length+" lines, S1="+h1+" (want "+sheet.s1+"), S2="+h2+" (want "+sheet.s2+"). First issues: "+bad.slice(0,5).join("; ");}}
+function checkWholeFile(){const txt=document.getElementById("fullInput").value;const out=document.getElementById("fullOut");if(!txt.trim()){out.textContent="";return;}const key=document.getElementById("progSel").value;const sheet=SHEETS[key];const lines=txt.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");if(lines.length&&lines[lines.length-1]==="")lines.pop();let s1=0,s2=0,bad=[],typed=[];for(let i=0;i<lines.length;i++){const p=lineProof(lines[i]);typed.push(p.code);s1=(s1+p.c)%251;s2=(s2+s1)%251;if(i>=sheet.codes.length||p.code!==sheet.codes[i])bad.push("Line "+(i+1)+": got "+p.code+" want "+(sheet.codes[i]||"EOF"));}const h1=s1.toString(16).toUpperCase().padStart(2,"0"),h2=s2.toString(16).toUpperCase().padStart(2,"0");if(bad.length===0&&lines.length===sheet.codes.length&&h1===sheet.s1&&h2===sheet.s2){out.textContent="PASS: "+lines.length+" lines verified (S1="+h1+", S2="+h2+").";}else{out.textContent="MISMATCH: "+lines.length+"/"+sheet.codes.length+" lines, S1="+h1+" (want "+sheet.s1+"), S2="+h2+" (want "+sheet.s2+").\\nGUIDE (rows are yours, lines are printed)\\n"+recoveryGuide(typed,sheet.codes,${PAGE_LEN}).join("\\n")+"\\nFirst issues: "+bad.slice(0,5).join("; ");}}
 updateProof();
 </script>
 </body>

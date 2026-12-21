@@ -92,6 +92,9 @@ echo "=== Wave 3: Physics and AI tests ==="
 echo "=== Wave 4: Magazine listing typesetter ==="
 node "$ROOT_DIR/tools/typeset/typeset.mjs" --verify "$ROOT_DIR/build/proof"
 
+echo "=== Wave 11: Recovery guide ==="
+node "$ROOT_DIR/test/test_proof.mjs" "$ROOT_DIR/build/proof"
+
 echo "=== Wave 5: NETPLAY network chapter ==="
 node "$ROOT_DIR/test/test_netplay.mjs" "$ROOT_DIR/build/netplay"
 

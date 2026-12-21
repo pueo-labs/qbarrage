@@ -161,7 +161,18 @@ Per-line codes cannot see a missing or swapped line. The proofreader also prints
 
 where S1_k is the running value of S1 after line k (a Fletcher-style pair). Dropping line k changes S1 unless C_k = 0, and swapping adjacent lines k and k+1 changes S2 by C_k - C_(k+1), which is nonzero whenever the two lines have different codes **[derived]**. The listing's last page prints the expected S1, S2 and the line count.
 
-### 2.6 Bootstrapping the proofreader
+### 2.6 Finding a dropped or extra line
+
+Codes are compared by position, so one dropped line shifts every later line and most of them then disagree. The proofreader therefore looks for the smallest shift that brings the codes back in step. At the first disagreement, at typed row i and printed line j, it tries every pair (a, b) of skipped rows and lines with max(a, b) = 1, 2, ..., 60 and accepts a pair when the next 4 codes match, or when both sides end together **[design]**.
+
+- a = 0 means b printed lines are missing, b = 0 means a typed rows are extra, a = b means those rows need retyping.
+- Dropping line j from a run of lines with equal codes leaves the same code sequence whichever of them went missing **[derived]**. The guide then gives the whole run and says to compare it by eye.
+- If two pairs of the same size both fit, the guide says so and gives the region.
+- Under the uniform model of section 2.4, a wrong shift matches 4 unrelated codes by chance with probability about (1/251)^4 per pair **[derived]**. Repeated short lines such as `END IF` are the realistic cause of a wrong or unclear reading.
+
+This is advice only. Neither the per-line codes nor S1 and S2 change, and nothing but a full match prints PASS. Page checkpoints (S1 and S2 after every 55 lines) do the same job on paper: the first page whose checkpoint disagrees holds the first mistake, except when errors cancel as in section 2.4.
+
+### 2.7 Bootstrapping the proofreader
 
 `PROOF.BAS` cannot check itself before it works. So its own listing is short, has its codes printed beside every line like any other, and includes a known-answer self-test: it computes the code of the fixed sample line
 
