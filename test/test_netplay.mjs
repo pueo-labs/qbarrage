@@ -18,10 +18,15 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function check(cond, label) {
+  if (!cond) throw new Error(label);
+}
+
 class LineClient {
   constructor(port) {
     this.port = port;
     this.lines = [];
+    this.all = []; // every line, kept in order
     this.waiters = [];
     this.buf = "";
     this.closed = false;
@@ -40,6 +45,7 @@ class LineClient {
           if (line.endsWith("\r")) line = line.slice(0, -1);
           this.buf = this.buf.slice(idx + 1);
           this.lines.push(line);
+          this.all.push(line);
           this._flushWaiters();
         }
       });
@@ -74,6 +80,14 @@ class LineClient {
       }, timeoutMs);
       this.waiters.push({ pred, resolve, timer });
     });
+  }
+
+  async until(pred, label, timeoutMs = 5000) {
+    const end = Date.now() + timeoutMs;
+    while (!pred()) {
+      if (Date.now() > end) throw new Error(`Timeout: ${label}; last=${JSON.stringify(this.all.slice(-8))}`);
+      await sleep(10);
+    }
   }
 
   sendRaw(bufOrStr) {
@@ -246,6 +260,129 @@ async function testProtocolAndFuzz() {
   }
 }
 
+// Terrain as a client sees it, rebuilt from every record received so far.
+function terrainOf(lines) {
+  const sky = new Uint8Array(640 * 400);
+  for (const line of lines) {
+    const [cmd, a, b, c] = line.split(" ");
+    const [x, y, z] = [Number(a), Number(b), Number(c)];
+    if (cmd === "SEED") sky.fill(0);
+    if (cmd === "SKY") {
+      for (let i = x; i < x + y; i++) for (let j = 0; j < z; j++) sky[j * 640 + i] = 1;
+    }
+    if (cmd === "CRATER") {
+      for (let j = Math.max(0, y - z); j <= Math.min(399, y + z); j++)
+        for (let i = Math.max(0, x - z); i <= Math.min(639, x + z); i++)
+          if ((i - x) ** 2 + (j - y) ** 2 <= z * z) sky[j * 640 + i] = 0;
+    }
+  }
+  return sky;
+}
+
+async function mapOf(client) {
+  const from = client.all.length;
+  client.sendRaw("MAP\n");
+  await client.until(() => client.all.slice(from).some((l) => /^INFO =+$/.test(l)), "end of MAP");
+  return client.all.slice(from).filter((l) => /^INFO [.#12]{64}$/.test(l)).map((l) => l.slice(5));
+}
+
+async function testWatchersNeverPlay() {
+  const port = 41996;
+  const srv = await startServer(["--serve", String(port), "--seed", "4242", "--vs-ai", "1", "--win-score", "2", "--seat-wait", "1"]);
+  const early = new LineClient(port), player = new LineClient(port), late = new LineClient(port);
+  try {
+    // A watcher alone, for longer than the seat wait, starts nothing
+    await early.connect();
+    early.sendRaw("WATCH\n");
+    await early.waitFor((l) => l === "SPEC", "early SPEC");
+    await sleep(1400);
+    early.sendRaw("STATUS\n");
+    await early.waitFor((l) => l === "INFO STATUS WAITING FOR PLAYERS", "no round without a player");
+    check(!early.all.some((l) => /^(SEAT|SEED|TURN)/.test(l)), "watcher saw no seat and no round");
+
+    // Questions do not claim a seat; silence does, after the wait
+    await player.connect();
+    player.sendRaw("PING\nHELP\n");
+    await player.waitFor((l) => l === "PONG", "PONG while pending");
+    check(!player.all.some((l) => l.startsWith("SEAT")), "PING and HELP do not take a seat");
+    await player.waitFor((l) => l === "SEAT 1", "silent telnet player seated");
+    await early.waitFor((l) => l === "TURN 1", "round starts for the early watcher");
+    player.sendRaw("WATCH\n");
+    await player.waitFor((l) => l === "ERR match already started", "a seated player cannot leave the seat mid-round");
+
+    // Throw until the skyline has a crater and the round is still open
+    for (let i = 0; i < 6; i++) {
+      const last = player.all.map((l) => l.split(" ")[0]);
+      if (last.lastIndexOf("CRATER") > last.lastIndexOf("SEED")) break;
+      const turns = player.all.filter((l) => l === "TURN 1").length;
+      player.sendRaw("FIRE 80 30\n");
+      await player.until(() => player.all.filter((l) => l === "TURN 1").length > turns, "turn comes back");
+    }
+
+    // A late watcher gets the damaged skyline in one piece
+    await late.connect();
+    late.sendRaw("WATCH\n");
+    await late.waitFor((l) => /^TURN /.test(l), "late snapshot");
+    const kinds = late.all.filter((l) => !/^(HELLO|INFO|SPEC)/.test(l)).map((l) => l.split(" ")[0]);
+    check(/^SEED,ROUND,(SKY,)+(CRATER,)+SKYEND,POS,POS,WIND,SCORE,TURN$/.test(kinds.join()), `snapshot order: ${kinds}`);
+    check(Buffer.compare(terrainOf(late.all), terrainOf(player.all)) === 0, "late terrain equals the player's");
+    const [seen, truth] = [await mapOf(late), await mapOf(player)];
+    check(truth.length === 16 && seen.join() === truth.join(), "server maps agree");
+    const sky = terrainOf(late.all);
+    truth.forEach((row, r) => [...row].forEach((ch, c) => {
+      if (ch === "#" || ch === ".") check((ch === "#") === (sky[(15 - r) * 22 * 640 + c * 10 + 5] === 1), "terrain matches the server map");
+    }));
+
+    // Watchers leave; seat, score and turn do not move
+    const status = async () => {
+      player.sendRaw("STATUS\n");
+      return (await player.waitFor((l) => l.startsWith("INFO STATUS ROUND"), "STATUS")).replace(/ REMAIN.*/, "");
+    };
+    const before = await status();
+    early.sendRaw("QUIT\n");
+    await early.waitFor((l) => l.startsWith("BYE"), "early BYE");
+    late.close();
+    await sleep(200);
+    check((await status()) === before, "watchers leaving changes nothing");
+    const round = Number(before.match(/ROUND=(\d+)/)[1]);
+    const shots = player.all.filter((l) => l.startsWith("SHOT 1")).length;
+    player.sendRaw("FIRE 80 30\n");
+    await player.until(() => player.all.filter((l) => l.startsWith("SHOT 1")).length > shots, "player still throws");
+    check(round >= 1 && !player.all.some((l) => l.startsWith("BYE")), "match still open");
+    check(player.all.every((l) => l.length <= 120), "server lines stay within 120 bytes");
+    console.log("[ok] watchers: no seat, no start, exact damaged skyline on late join, no effect on leaving");
+  } finally {
+    [early, player, late].forEach((c) => c.close());
+    srv.proc.kill();
+  }
+}
+
+async function testSeatsStayReserved() {
+  const port = 41997;
+  const srv = await startServer(["--serve", String(port), "--seed", "9", "--seat-wait", "30"]);
+  const all = [];
+  const join = async (cmd) => {
+    const c = new LineClient(port);
+    all.push(c);
+    await c.connect();
+    c.sendRaw(cmd + "\n");
+    return c;
+  };
+  try {
+    for (let i = 0; i < 6; i++) await (await join("WATCH")).waitFor((l) => l === "SPEC", `watcher ${i + 1}`);
+    await (await join("WATCH")).waitFor((l) => l === "BYE spectator seats are full", "seventh watcher turned away");
+    const p1 = await join("PLAY");
+    await p1.waitFor((l) => l === "SEAT 1", "PLAY seats at once");
+    const p2 = await join("NAME Bo");
+    await p2.waitFor((l) => l === "SEAT 2", "NAME seats at once");
+    await all[0].waitFor((l) => l === "TURN 1", "watchers see the round");
+    console.log("[ok] six watchers fill the gallery and both seats stay free for players");
+  } finally {
+    all.forEach((c) => c.close());
+    srv.proc.kill();
+  }
+}
+
 async function testRealBotVsTelnetMatch() {
   const port = 41993;
   const srv = await startServer(["--serve", String(port), "--seed", "777", "--win-score", "1"]);
@@ -363,6 +500,8 @@ async function main() {
     testLoopbackPolicyLive(),
     testProtocolAndFuzz(),
     testRealBotVsTelnetMatch(),
+    testWatchersNeverPlay(),
+    testSeatsStayReserved(),
     testExampleAgentVsServerAiAndKeepAlive(),
   ]);
   const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);

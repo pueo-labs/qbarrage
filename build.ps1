@@ -91,5 +91,6 @@ Invoke-Check node @("$RootDir\test\test_proof.mjs", $Proof)
 
 Write-Host "=== Wave 5: NETPLAY network chapter ==="
 Invoke-Check node @("$RootDir\test\test_netplay.mjs", "$RootDir\build\netplay.exe")
+Invoke-Check node @("$RootDir\test\test_client.mjs", "$RootDir\build\netplay.exe")
 
 Write-Host "=== ALL CHECKS PASSED ==="

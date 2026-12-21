@@ -102,3 +102,12 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - The magazine page uses the same guide. `test/test_proof.mjs` checks that both print identical advice for planted mistakes at page breaks, at the end of the file, in repeated codes and with CRLF line ends.
 
 **Exit:** planted mistakes are named correctly on every OS. Still open: a person who has not seen the project repairs a planted missing line from the printed instructions ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).
+
+## Wave 12: admission, spectators and a live terminal client (done)
+
+- Server: a connection holds no seat until it asks for one or stays silent for 3 seconds. Watchers never fill a seat, start a round or end one, and a late watcher receives the damaged skyline in one bounded snapshot.
+- Client: a state machine separates typing a throw, waiting for the verdict and the server's authority. Incoming lines no longer wait for the keyboard, and MAP, chat or a rejected throw no longer costs the turn.
+- Every server record is checked before it is drawn; remote text cannot carry terminal control codes.
+- `--ansi` and `--amber` now show color in a classic Windows console instead of raw escape codes.
+
+**Exit:** `test/test_client.mjs` and the watcher suites in `test/test_netplay.mjs` pass on every OS, including typing in a real terminal on Linux and macOS.

@@ -7,13 +7,35 @@ OPTION _EXPLICIT
 '   --host  [port]  Alias for --serve
 '   --join host:port  Terminal TCP client with live ASCII skyline
 '   --bot  host:port  Automated AI TCP client (protocol v1)
-'   --test-policy   Unit self-test for peer policy and IAC framing
+'   --watch host:port  Read-only spectator terminal
+'   --test-policy   Unit self-test for peer policy
 
 CONST SCRW = 640, SCRH = 400
 CONST GRAV = 200.0#, VMAX = 357.7708763999664#
 CONST DT = 1.0# / 60.0#, PI = 3.141592653589793#
 CONST MAXWIND = 60, CRATER_R = 12, MAXLINE = 120
 CONST MAXSLOTS = 8
+
+' Slot roles. A new connection is PENDING until it asks for a role or its
+' wait runs out, so a watcher never holds a seat even for one frame.
+CONST ROLE_SPEC = 3, ROLE_PENDING = 4
+
+' Crater centers in one round are more than CRATER_R apart, because each one
+' lands on a pixel no earlier crater cleared. Disc packing then allows at most
+' 1239 of them on the tallest skyline (docs/protocol.md), so this never fills.
+CONST MAXCRATERS = 1300
+
+' Terminal client states
+CONST CS_HELLO = 0 ' waiting for the server greeting
+CONST CS_LOBBY = 1 ' connected, no round yet
+CONST CS_SYNC = 2 ' receiving a round snapshot
+CONST CS_IDLE = 3 ' round running, someone else throws
+CONST CS_DRAFT = 4 ' this seat throws, nothing sent
+CONST CS_VERDICT = 5 ' FIRE sent, server has not answered
+CONST CS_BYE = 6 ' server said goodbye
+
+' Where the terminal client reads local commands
+CONST IN_NONE = 0, IN_KEYS = 1, IN_FILE = 2, IN_LINE = 3
 
 CONST POL_LOOPBACK = 0
 CONST POL_LAN = 1
@@ -44,6 +66,20 @@ DIM SHARED slotBad(1 TO MAXSLOTS) AS INTEGER
 DIM SHARED slotAddr(1 TO MAXSLOTS) AS STRING
 DIM SHARED slotCmdSec(1 TO MAXSLOTS) AS LONG
 DIM SHARED slotCmdCnt(1 TO MAXSLOTS) AS INTEGER
+DIM SHARED slotSince(1 TO MAXSLOTS) AS DOUBLE
+DIM SHARED seatWait AS DOUBLE
+DIM SHARED cratN AS INTEGER
+DIM SHARED cratX(1 TO MAXCRATERS) AS INTEGER, cratY(1 TO MAXCRATERS) AS INTEGER
+
+DIM SHARED cliState AS INTEGER, cliSeat AS INTEGER, cliConn AS LONG
+DIM SHARED cliError AS STRING, cliBot AS INTEGER, cliTier AS INTEGER
+DIM SHARED cliBotTurn AS INTEGER, cliGot AS INTEGER, cliSkyN AS INTEGER
+DIM SHARED shotP AS INTEGER, shotA AS INTEGER, shotPw AS INTEGER
+DIM SHARED shotStep AS INTEGER ' 0 none, 1 SHOT seen, 2 needs CRATER
+DIM SHARED shotX AS INTEGER, shotY AS INTEGER
+DIM SHARED inMode AS INTEGER, inPath AS STRING, inPos AS LONG, inPart AS STRING
+DIM SHARED draft AS STRING, promptOn AS INTEGER, promptLen AS INTEGER
+DIM SHARED ttyH AS LONG, escSkip AS INTEGER, shiftOn AS INTEGER
 
 CHDIR _STARTDIR$
 
@@ -52,7 +88,8 @@ DIM policy AS INTEGER, botTier AS INTEGER, benchRounds AS INTEGER
 DIM benchT1 AS INTEGER, benchT2 AS INTEGER
 mode = "help": portNum = 4000: policy = POL_LOOPBACK
 winScore = 3: turnTimeout = 60.0#: vsAiTier = 0: botTier = 2
-keepAlive = 0: logPath = "": ansiMode = 0
+keepAlive = 0: logPath = "": ansiMode = 0: seatWait = 3.0#
+inMode = IN_KEYS: inPath = ""
 benchRounds = 10: benchT1 = 2: benchT2 = 3
 matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
 
@@ -105,6 +142,14 @@ DO WHILE i <= _COMMANDCOUNT
     ELSEIF arg = "--turn-timeout" AND i < _COMMANDCOUNT THEN
         i = i + 1: turnTimeout = VAL(COMMAND$(i))
         IF turnTimeout < 2.0# THEN turnTimeout = 2.0#
+    ELSEIF arg = "--seat-wait" AND i < _COMMANDCOUNT THEN
+        i = i + 1: seatWait = VAL(COMMAND$(i))
+        IF seatWait < 0.0# THEN seatWait = 0.0#
+        IF seatWait > 60.0# THEN seatWait = 60.0#
+    ELSEIF arg = "--input" AND i < _COMMANDCOUNT THEN
+        i = i + 1: inPath = COMMAND$(i): inMode = IN_FILE
+    ELSEIF arg = "--line-input" THEN
+        inMode = IN_LINE
     ELSEIF arg = "--keep-alive" THEN
         keepAlive = -1
     ELSEIF arg = "--log" AND i < _COMMANDCOUNT THEN
@@ -138,9 +183,9 @@ SYSTEM 0
 SUB PrintUsage
     PRINT "qbarrage NETPLAY (protocol v1)"
     PRINT "Usage:"
-    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--keep-alive] [--log file] [--lan|--internet]"
-    PRINT "  netplay --join  host:port [--ansi|--amber]"
-    PRINT "  netplay --watch host:port [--ansi|--amber]"
+    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--seat-wait sec] [--keep-alive] [--log file] [--lan|--internet]"
+    PRINT "  netplay --join  host:port [--ansi|--amber] [--input file|--line-input]"
+    PRINT "  netplay --watch host:port [--ansi|--amber] [--input file]"
     PRINT "  netplay --bot   host:port [--tier 1|2|3]"
     PRINT "  netplay --bench [rounds] [--t1 1|2|3] [--t2 1|2|3] [--seed N]"
     PRINT "  netplay --test-policy"
@@ -507,7 +552,7 @@ END SUB
 SUB Broadcast (lineText AS STRING)
     DIM k AS INTEGER
     FOR k = 1 TO MAXSLOTS
-        IF slotH(k) <> 0 THEN SendLine k, lineText
+        IF slotH(k) <> 0 AND slotRole(k) <> ROLE_PENDING THEN SendLine k, lineText
     NEXT k
 END SUB
 
@@ -527,6 +572,54 @@ SUB CloseSlot (slot AS INTEGER)
     slotCmdCnt(slot) = 0
 END SUB
 
+FUNCTION NumS$ (v AS LONG)
+    NumS$ = _TRIM$(STR$(v))
+END FUNCTION
+
+FUNCTION Since# (t0 AS DOUBLE)
+    ' Seconds since t0, across midnight.
+    DIM d AS DOUBLE
+    d = TIMER(.001) - t0
+    IF d < 0.0# THEN d = d + 86400.0#
+    Since# = d
+END FUNCTION
+
+' --- ADMISSION: every connection becomes a player or a spectator once ---
+
+FUNCTION OpenSeat% ()
+    ' The next free seat, or 0. The built-in opponent owns seat 2.
+    IF FindSeatSlot%(1) = 0 THEN OpenSeat% = 1: EXIT FUNCTION
+    IF vsAiTier = 0 AND FindSeatSlot%(2) = 0 THEN OpenSeat% = 2: EXIT FUNCTION
+    OpenSeat% = 0
+END FUNCTION
+
+SUB AdmitPlayer (slot AS INTEGER)
+    DIM seat AS INTEGER
+    seat = OpenSeat%
+    IF matchActive OR seat = 0 THEN AdmitSpectator slot: EXIT SUB
+    slotRole(slot) = seat
+    PRINT "[seat] slot=" + NumS$(slot) + " player=" + NumS$(seat)
+    SendLine slot, "SEAT " + NumS$(seat)
+END SUB
+
+SUB AdmitSpectator (slot AS INTEGER)
+    ' Spectators never take the slots the players still need.
+    DIM k AS INTEGER, specs AS INTEGER, seats AS INTEGER
+    IF vsAiTier > 0 THEN seats = 1 ELSE seats = 2
+    FOR k = 1 TO MAXSLOTS
+        IF slotH(k) <> 0 AND slotRole(k) = ROLE_SPEC THEN specs = specs + 1
+    NEXT k
+    IF specs >= MAXSLOTS - seats THEN
+        SendLine slot, "BYE spectator seats are full"
+        CloseSlot slot
+        EXIT SUB
+    END IF
+    slotRole(slot) = ROLE_SPEC
+    PRINT "[watch] slot=" + NumS$(slot)
+    SendLine slot, "SPEC"
+    IF matchActive THEN SendSkyState slot
+END SUB
+
 FUNCTION FindSeatSlot% (seat AS INTEGER)
     DIM k AS INTEGER
     FOR k = 1 TO MAXSLOTS
@@ -538,17 +631,23 @@ FUNCTION FindSeatSlot% (seat AS INTEGER)
 END FUNCTION
 
 SUB SendSkyState (slot AS INTEGER)
+    ' One complete picture of the round. The server is single threaded, so no
+    ' event can land between these lines.
     DIM i AS INTEGER
-    SendLine slot, "SEED " + _TRIM$(STR$(matchSeed))
+    SendLine slot, "SEED " + NumS$(matchSeed)
+    SendLine slot, "ROUND " + NumS$(roundNum)
     FOR i = 1 TO bCount
-        SendLine slot, "SKY " + _TRIM$(STR$(bX(i))) + " " + _TRIM$(STR$(bW(i))) + " " + _TRIM$(STR$(bH(i)))
+        SendLine slot, "SKY " + NumS$(bX(i)) + " " + NumS$(bW(i)) + " " + NumS$(bH(i))
+    NEXT i
+    FOR i = 1 TO cratN
+        SendLine slot, "CRATER " + NumS$(cratX(i)) + " " + NumS$(cratY(i)) + " " + NumS$(CRATER_R)
     NEXT i
     SendLine slot, "SKYEND"
-    SendLine slot, "POS 1 " + _TRIM$(STR$(pX(1))) + " " + _TRIM$(STR$(pY(1)))
-    SendLine slot, "POS 2 " + _TRIM$(STR$(pX(2))) + " " + _TRIM$(STR$(pY(2)))
-    SendLine slot, "WIND " + _TRIM$(STR$(wind))
-    SendLine slot, "SCORE " + _TRIM$(STR$(pScore(1))) + " " + _TRIM$(STR$(pScore(2)))
-    IF matchActive THEN SendLine slot, "TURN " + _TRIM$(STR$(curP))
+    SendLine slot, "POS 1 " + NumS$(pX(1)) + " " + NumS$(pY(1))
+    SendLine slot, "POS 2 " + NumS$(pX(2)) + " " + NumS$(pY(2))
+    SendLine slot, "WIND " + NumS$(wind)
+    SendLine slot, "SCORE " + NumS$(pScore(1)) + " " + NumS$(pScore(2))
+    SendLine slot, "TURN " + NumS$(curP)
 END SUB
 
 SUB SendAsciiMap (slot AS INTEGER)
@@ -580,13 +679,13 @@ SUB StartServerRound
     BuildSkyline
     wind = RandRange%(-MAXWIND, MAXWIND)
     curP = ((roundNum - 1) MOD 2) + 1
-    aiTurn = 0
+    aiTurn = 0: cratN = 0
     matchActive = -1
-    turnStart = TIMER
+    turnStart = TIMER(.001)
     AppendLog "ROUND " + _TRIM$(STR$(roundNum)) + " SEED=" + _TRIM$(STR$(matchSeed)) + " WIND=" + _TRIM$(STR$(wind))
     DIM k AS INTEGER
     FOR k = 1 TO MAXSLOTS
-        IF slotH(k) <> 0 THEN SendSkyState k
+        IF slotH(k) <> 0 AND slotRole(k) <> ROLE_PENDING THEN SendSkyState k
     NEXT k
 END SUB
 
@@ -603,6 +702,7 @@ SUB ExecuteServerShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
     AppendLog impMsg
     IF whatS <> "OFF" THEN
         CarveCrater ix, iy, CRATER_R
+        cratN = cratN + 1: cratX(cratN) = ix: cratY(cratN) = iy
         Broadcast "CRATER " + _TRIM$(STR$(ix)) + " " + _TRIM$(STR$(iy)) + " " + _TRIM$(STR$(CRATER_R))
     END IF
 
@@ -622,7 +722,7 @@ SUB ExecuteServerShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
         END IF
     ELSE
         curP = 3 - curP
-        turnStart = TIMER
+        turnStart = TIMER(.001)
         Broadcast "TURN " + _TRIM$(STR$(curP))
     END IF
 END SUB
@@ -670,15 +770,23 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
         rest = ""
     END IF
 
+    ' Acting like a player asks for a seat. Asking questions does not.
+    IF slotRole(slot) = ROLE_PENDING THEN
+        IF cmd = "PLAY" OR cmd = "NAME" OR cmd = "FIRE" OR cmd = "SAY" THEN
+            AdmitPlayer slot
+            IF cmd = "PLAY" OR slotH(slot) = 0 THEN EXIT SUB
+        END IF
+    END IF
+
     SELECT CASE cmd
         CASE "PING"
             SendLine slot, "PONG"
         CASE "HELP"
-            SendLine slot, "INFO COMMANDS: NAME <text> | FIRE <0..90> <1..100> | SAY <text> | MAP | STATUS | PING | WATCH | QUIT"
+            SendLine slot, "INFO COMMANDS: PLAY | WATCH | NAME text | FIRE 0..90 1..100 | SAY text | MAP | STATUS | PING | QUIT"
         CASE "STATUS"
             DIM remSec AS LONG
             IF matchActive THEN
-                remSec = INT(turnTimeout - (TIMER - turnStart))
+                remSec = INT(turnTimeout - Since#(turnStart))
                 IF remSec < 0 THEN remSec = 0
                 SendLine slot, "INFO STATUS ROUND=" + _TRIM$(STR$(roundNum)) + " TURN=P" + _TRIM$(STR$(curP)) + " WIND=" + _TRIM$(STR$(wind)) + " SCORE=" + _TRIM$(STR$(pScore(1))) + "-" + _TRIM$(STR$(pScore(2))) + " REMAIN=" + _TRIM$(STR$(remSec)) + "s"
             ELSE
@@ -695,11 +803,18 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
                 matchActive = 0: matchDone = -1
             END IF
         CASE "WATCH"
-            IF matchActive THEN
+            IF slotRole(slot) = ROLE_SPEC THEN
+                SendLine slot, "ERR already watching"
+            ELSEIF matchActive AND slotRole(slot) <> ROLE_PENDING THEN
                 SendLine slot, "ERR match already started"
             ELSE
-                slotRole(slot) = 3
-                SendLine slot, "SPEC"
+                AdmitSpectator slot
+            END IF
+        CASE "PLAY"
+            IF slotRole(slot) = ROLE_SPEC THEN
+                SendLine slot, "ERR spectators cannot take a seat, reconnect to play"
+            ELSE
+                SendLine slot, "ERR already seated"
             END IF
         CASE "NAME"
             IF slotRole(slot) <> 1 AND slotRole(slot) <> 2 THEN
@@ -849,38 +964,37 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
                 IF freeS = 0 THEN
                     CLOSE #conn
                 ELSE
+                    CloseSlot freeS ' clears every per-connection field
                     slotH(freeS) = conn
                     slotAddr(freeS) = addr
-                    slotBuf(freeS) = "": slotIac(freeS) = 0: slotSbLen(freeS) = 0
-                    slotLong(freeS) = 0: slotBad(freeS) = 0
-                    slotCmdSec(freeS) = 0: slotCmdCnt(freeS) = 0
-                    IF FindSeatSlot%(1) = 0 THEN
-                        slotRole(freeS) = 1
-                    ELSEIF vsAiTier = 0 AND FindSeatSlot%(2) = 0 THEN
-                        slotRole(freeS) = 2
-                    ELSE
-                        slotRole(freeS) = 3
-                    END IF
-                    PRINT "[accept] slot=" + _TRIM$(STR$(freeS)) + " role=" + _TRIM$(STR$(slotRole(freeS))) + " peer=" + addr
+                    slotRole(freeS) = ROLE_PENDING
+                    slotSince(freeS) = TIMER(.001)
+                    PRINT "[accept] slot=" + NumS$(freeS) + " peer=" + addr
                     SendLine freeS, "HELLO qbarrage 1"
-                    IF slotRole(freeS) = 1 OR slotRole(freeS) = 2 THEN
-                        SendLine freeS, "SEAT " + _TRIM$(STR$(slotRole(freeS)))
-                    ELSE
-                        SendLine freeS, "SPEC"
+                    IF seatWait > 0.0# THEN
+                        SendLine freeS, "INFO PLAY takes a seat, WATCH only looks. No answer in " + _TRIM$(STR$(seatWait)) + "s means PLAY."
                     END IF
-                    IF matchActive THEN SendSkyState freeS
                 END IF
             END IF
         END IF
 
-        ' 2. Start match once seats are filled
+        ' 2. A connection that never answers plays, as plain telnet always has
+        IF NOT matchDone THEN
+            FOR k = 1 TO MAXSLOTS
+                IF slotH(k) <> 0 AND slotRole(k) = ROLE_PENDING THEN
+                    IF Since#(slotSince(k)) >= seatWait THEN AdmitPlayer k
+                END IF
+            NEXT k
+        END IF
+
+        ' 3. Start match once seats are filled
         IF NOT matchActive AND NOT matchDone THEN
             IF FindSeatSlot%(1) > 0 AND (vsAiTier > 0 OR FindSeatSlot%(2) > 0) THEN
                 StartServerRound
             END IF
         END IF
 
-        ' 3. Built-in server AI turn if --vs-ai enabled
+        ' 4. Built-in server AI turn if --vs-ai enabled
         IF matchActive AND vsAiTier > 0 AND curP = 2 THEN
             DIM aiA AS INTEGER, aiP AS INTEGER
             ComputeAiForSeat 2, vsAiTier, aiTurn, aiA, aiP
@@ -888,7 +1002,7 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
             ExecuteServerShot 2, aiA, aiP
         END IF
 
-        ' 4. Read incoming TCP chunks from every connected slot
+        ' 5. Read incoming TCP chunks from every connected slot
         FOR k = 1 TO MAXSLOTS
             IF slotH(k) <> 0 THEN
                 IF _CONNECTED(slotH(k)) = 0 THEN
@@ -907,24 +1021,22 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
             END IF
         NEXT k
 
-        ' 5. Turn timeout check (60s default)
+        ' 6. Turn timeout check (60s default)
         IF matchActive THEN
-            DIM elapsed AS DOUBLE
-            elapsed = TIMER - turnStart
-            IF elapsed < 0 THEN elapsed = elapsed + 86400.0#
-            IF elapsed >= turnTimeout THEN
+            IF Since#(turnStart) >= turnTimeout THEN
                 Broadcast "INFO P" + _TRIM$(STR$(curP)) + " FORFEITED TURN (TIMEOUT)"
                 curP = 3 - curP
-                turnStart = TIMER
+                turnStart = TIMER(.001)
                 Broadcast "TURN " + _TRIM$(STR$(curP))
             END IF
         END IF
 
-        ' 6. Exit or reset once a match ends and all clients drain
+        ' 7. Exit or reset once a match ends and all clients drain
         IF matchDone THEN
             _DELAY 0.25
             FOR k = 1 TO MAXSLOTS
-                CloseSlot k
+                ' Someone who has not picked a role yet waits for the next match
+                IF keepAlive = 0 OR slotRole(k) <> ROLE_PENDING THEN CloseSlot k
             NEXT k
             IF keepAlive THEN
                 matchSeed = ((matchSeed * 73 + 1337) MOD 89999) + 10000
@@ -946,9 +1058,10 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
     PRINT "SERVER SHUTDOWN CLEAN"
 END SUB
 
-' --- TERMINAL CLIENT (--join) AND AUTOMATED BOT CLIENT (--bot) ---
+' --- TERMINAL CLIENT (--join, --watch) AND AUTOMATED BOT CLIENT (--bot) ---
 
-SUB RunClient (hostPort AS STRING, isBot AS INTEGER, tier AS INTEGER)
+SUB RunClient (hostPort AS STRING, kind AS INTEGER, tier AS INTEGER)
+    ' kind 0 = player, 1 = bot, 2 = spectator
     DIM colPos AS LONG, host AS STRING, portS AS STRING
     colPos = INSTR(hostPort, ":")
     IF colPos = 0 THEN
@@ -958,137 +1071,520 @@ SUB RunClient (hostPort AS STRING, isBot AS INTEGER, tier AS INTEGER)
         portS = MID$(hostPort, colPos + 1)
     END IF
 
-    DIM c AS LONG
-    c = _OPENCLIENT("TCP/IP:" + portS + ":" + host)
-    IF c = 0 THEN
+    cliConn = _OPENCLIENT("TCP/IP:" + portS + ":" + host)
+    IF cliConn = 0 THEN
         PRINT "ERROR: could not connect to " + host + ":" + portS
         SYSTEM 1
     END IF
-
     PRINT "CONNECTED TO " + host + ":" + portS
+
     SeedPrng (INT(TIMER * 100) MOD 89999) + 10000
-    DIM rx AS STRING, chunk AS STRING, nl AS LONG, lineIn AS STRING
-    DIM mySeat AS INTEGER, botTurn AS INTEGER, myTurn AS INTEGER
-    mySeat = 0: botTurn = 0: myTurn = 0
+    cliState = CS_HELLO: cliSeat = 0: cliError = ""
+    cliBot = (kind = 1): cliTier = tier: cliBotTurn = 0
+    IF cliBot THEN inMode = IN_NONE
+    OpenKeys kind
     ClearSky
 
-    DIM outMsg AS STRING
-    IF isBot = 1 THEN
-        outMsg = "NAME QBOT-" + _TRIM$(STR$(tier)) + CHR$(10)
-        PUT #c, , outMsg
-    ELSEIF isBot = 2 THEN
-        outMsg = "WATCH" + CHR$(10)
-        PUT #c, , outMsg
+    DIM rx AS STRING, chunk AS STRING, live AS INTEGER
+    IF kind = 0 THEN
+        SendCommand "PLAY"
+    ELSEIF kind = 1 THEN
+        SendCommand "NAME QBOT-" + NumS$(tier)
+    ELSE
+        SendCommand "WATCH"
     END IF
 
-    DO WHILE _CONNECTED(c) <> 0
+    DO
+        live = _CONNECTED(cliConn)
         chunk = ""
-        GET #c, , chunk
-        IF LEN(chunk) > 0 THEN
-            rx = rx + chunk
-            IF LEN(rx) > 8192 THEN rx = RIGHT$(rx, 4096)
-            DO
-                nl = INSTR(rx, CHR$(10))
-                IF nl = 0 THEN EXIT DO
-                lineIn = LEFT$(rx, nl - 1)
-                rx = MID$(rx, nl + 1)
-                IF LEN(lineIn) > 0 AND RIGHT$(lineIn, 1) = CHR$(13) THEN
-                    lineIn = LEFT$(lineIn, LEN(lineIn) - 1)
-                END IF
-                PRINT "< " + lineIn
-                ProcessClientLine lineIn, mySeat, myTurn, botTurn
-                IF isBot <> 1 AND (lineIn = "SKYEND" OR LEFT$(lineIn, 7) = "CRATER ") THEN
-                    PrintLocalAsciiMap
-                END IF
-                IF LEFT$(lineIn, 4) = "BYE " OR lineIn = "BYE" THEN EXIT DO
-            LOOP
-        END IF
+        GET #cliConn, , chunk
+        IF LEN(chunk) > 0 THEN FeedClientBytes rx, chunk
+        IF LEN(cliError) > 0 OR cliState = CS_BYE THEN EXIT DO
+        IF live = 0 AND LEN(chunk) = 0 THEN EXIT DO
 
-        IF myTurn AND mySeat > 0 AND isBot <> 2 THEN
-            myTurn = 0
-            IF isBot = 1 THEN
-                DIM bA AS INTEGER, bP AS INTEGER
-                ComputeAiForSeat mySeat, tier, botTurn, bA, bP
-                botTurn = botTurn + 1
-                outMsg = "FIRE " + _TRIM$(STR$(bA)) + " " + _TRIM$(STR$(bP)) + CHR$(10)
-                PRINT "> FIRE " + _TRIM$(STR$(bA)) + " " + _TRIM$(STR$(bP))
-                PUT #c, , outMsg
-            ELSE
-                DIM cmdIn AS STRING, tmpA AS LONG
-                LINE INPUT "cmd (ang pwr | FIRE a p | SAY msg | MAP | QUIT)> ", cmdIn
-                cmdIn = _TRIM$(cmdIn)
-                IF LEN(cmdIn) > 0 THEN
-                    DIM sp0 AS LONG: sp0 = INSTR(cmdIn, " ")
-                    IF sp0 > 0 AND ParseIntStrict%(LEFT$(cmdIn, sp0 - 1), tmpA) THEN
-                        cmdIn = "FIRE " + cmdIn
-                    END IF
-                    outMsg = cmdIn + CHR$(10)
-                    PUT #c, , outMsg
-                END IF
-            END IF
+        IF cliBot AND cliState = CS_DRAFT THEN
+            DIM bA AS INTEGER, bP AS INTEGER
+            ComputeAiForSeat cliSeat, cliTier, cliBotTurn, bA, bP
+            cliBotTurn = cliBotTurn + 1
+            RunLocalCommand NumS$(bA) + " " + NumS$(bP)
         END IF
-
+        PollInput
+        RefreshPrompt
         _LIMIT 60
     LOOP
 
-    CLOSE #c
+    ErasePrompt
+    CloseKeys
+    CLOSE #cliConn
+    IF LEN(cliError) > 0 THEN
+        PRINT "PROTOCOL ERROR: " + cliError
+        PRINT "DISCONNECTED"
+        SYSTEM 3
+    END IF
+    IF cliState <> CS_BYE THEN PRINT "CONNECTION LOST"
     PRINT "DISCONNECTED"
 END SUB
 
-SUB ProcessClientLine (lineIn AS STRING, mySeat AS INTEGER, myTurn AS INTEGER, botTurn AS INTEGER)
-    DIM sp AS LONG, tok AS STRING, rest AS STRING
+SUB SendCommand (lineText AS STRING)
+    DIM payload AS STRING
+    payload = lineText + CHR$(10)
+    IF _CONNECTED(cliConn) THEN PUT #cliConn, , payload
+END SUB
+
+SUB FeedClientBytes (rx AS STRING, chunk AS STRING)
+    ' Splits the stream into lines. A partial line may hold MAXLINE bytes plus
+    ' a CR; anything longer is not this protocol.
+    DIM p0 AS LONG, nl AS LONG, lineIn AS STRING
+    rx = rx + chunk
+    p0 = 1
+    DO
+        nl = INSTR(p0, rx, CHR$(10))
+        IF nl = 0 THEN EXIT DO
+        lineIn = MID$(rx, p0, nl - p0)
+        p0 = nl + 1
+        IF RIGHT$(lineIn, 1) = CHR$(13) THEN lineIn = LEFT$(lineIn, LEN(lineIn) - 1)
+        IF LEN(lineIn) > MAXLINE THEN cliError = "line longer than 120 bytes": EXIT SUB
+        ProcessRecord lineIn
+        IF LEN(cliError) > 0 OR cliState = CS_BYE THEN EXIT SUB
+    LOOP
+    rx = MID$(rx, p0)
+    IF LEN(rx) > MAXLINE + 1 THEN cliError = "line longer than 120 bytes"
+END SUB
+
+FUNCTION PlainText$ (s AS STRING)
+    ' Remote bytes are text. Whatever is not printable ASCII shows as "?", so
+    ' the only terminal control codes on screen are this program's own.
+    DIM i AS LONG, a AS INTEGER, o AS STRING
+    o = s
+    FOR i = 1 TO LEN(o)
+        a = ASC(o, i)
+        IF a < 32 OR a > 126 THEN ASC(o, i) = 63
+    NEXT i
+    PlainText$ = o
+END FUNCTION
+
+FUNCTION ReadInts% (rest AS STRING, want AS INTEGER, v() AS LONG)
+    ' Reads exactly want integers separated by single spaces.
+    DIM p0 AS LONG, sp AS LONG, k AS INTEGER, i AS LONG, a AS INTEGER, tok AS STRING
+    ReadInts% = 0
+    p0 = 1
+    FOR k = 1 TO want
+        sp = INSTR(p0, rest, " ")
+        IF k = want THEN
+            IF sp > 0 THEN EXIT FUNCTION
+            sp = LEN(rest) + 1
+        ELSEIF sp = 0 THEN
+            EXIT FUNCTION
+        END IF
+        tok = MID$(rest, p0, sp - p0)
+        IF LEN(tok) = 0 OR LEN(tok) > 10 THEN EXIT FUNCTION
+        FOR i = 1 TO LEN(tok)
+            a = ASC(tok, i)
+            IF a < 48 OR a > 57 THEN
+                IF NOT (i = 1 AND a = 45 AND LEN(tok) > 1) THEN EXIT FUNCTION
+            END IF
+        NEXT i
+        IF ABS(VAL(tok)) > 2147483647# THEN EXIT FUNCTION
+        v(k) = VAL(tok)
+        p0 = sp + 1
+    NEXT k
+    ReadInts% = -1
+END FUNCTION
+
+SUB ProcessRecord (lineIn AS STRING)
+    ' Checks one server record completely before it touches the terrain, the
+    ' turn or the screen. A bad record sets cliError and changes nothing else.
+    DIM sp AS LONG, tok AS STRING, rest AS STRING, v(1 TO 3) AS LONG, ok AS INTEGER
     sp = INSTR(lineIn, " ")
     IF sp > 0 THEN
-        tok = LEFT$(lineIn, sp - 1)
-        rest = _TRIM$(MID$(lineIn, sp + 1))
+        tok = LEFT$(lineIn, sp - 1): rest = MID$(lineIn, sp + 1)
     ELSE
         tok = lineIn: rest = ""
     END IF
 
+    IF cliState = CS_HELLO THEN
+        IF lineIn = "HELLO qbarrage 1" THEN
+            cliState = CS_LOBBY: ShowRecord lineIn
+        ELSE
+            cliError = "expected HELLO qbarrage 1, got: " + PlainText$(lineIn)
+        END IF
+        EXIT SUB
+    END IF
+
+    ' Text records are allowed at any time.
+    SELECT CASE tok
+        CASE "INFO", "PONG"
+            ShowRecord lineIn: EXIT SUB
+        CASE "SAY"
+            IF LEFT$(rest, 2) = "1 " OR LEFT$(rest, 2) = "2 " THEN
+                ShowRecord lineIn: EXIT SUB
+            END IF
+        CASE "ERR"
+            ShowRecord lineIn
+            IF cliState = CS_VERDICT THEN cliState = CS_DRAFT
+            EXIT SUB
+        CASE "BYE"
+            ShowRecord lineIn
+            cliState = CS_BYE
+            EXIT SUB
+    END SELECT
+
+    ok = 0
     SELECT CASE tok
         CASE "SEAT"
-            mySeat = VAL(rest)
+            IF cliState = CS_LOBBY AND cliSeat = 0 AND ReadInts%(rest, 1, v()) THEN
+                IF v(1) = 1 OR v(1) = 2 THEN cliSeat = v(1): ok = -1
+            END IF
+        CASE "SPEC"
+            IF cliState = CS_LOBBY AND rest = "" THEN cliSeat = 0: ok = -1
         CASE "SEED"
-            ClearSky: ClearTrailGrid: botTurn = 0
-        CASE "SHOT"
-            DIM s1 AS LONG, s2 AS LONG
-            s1 = INSTR(rest, " "): s2 = INSTR(s1 + 1, rest, " ")
-            IF s1 > 0 AND s2 > s1 THEN
-                TraceClientShot VAL(LEFT$(rest, s1 - 1)), VAL(MID$(rest, s1 + 1, s2 - s1 - 1)), VAL(MID$(rest, s2 + 1))
+            ' A snapshot may start once the last shot is fully reported.
+            IF cliState <> CS_SYNC AND shotStep = 0 AND ReadInts%(rest, 1, v()) THEN
+                cliState = CS_SYNC: cliGot = 0: cliSkyN = 0: cliBotTurn = 0
+                ClearSky: ClearTrailGrid
+                ok = -1
+            END IF
+        CASE "ROUND"
+            IF cliState = CS_SYNC AND cliSkyN = 0 AND ReadInts%(rest, 1, v()) THEN
+                IF v(1) >= 1 THEN ok = -1
             END IF
         CASE "SKY"
-            DIM p1 AS LONG, p2 AS LONG, bx AS INTEGER, bw AS INTEGER, bh AS INTEGER
-            p1 = INSTR(rest, " "): p2 = INSTR(p1 + 1, rest, " ")
-            IF p1 > 0 AND p2 > p1 THEN
-                bx = VAL(LEFT$(rest, p1 - 1))
-                bw = VAL(MID$(rest, p1 + 1, p2 - p1 - 1))
-                bh = VAL(MID$(rest, p2 + 1))
-                AddBuilding bx, bw, bh
+            IF cliState = CS_SYNC AND cliGot = 0 AND cliSkyN < 64 AND ReadInts%(rest, 3, v()) THEN
+                IF v(1) >= 0 AND v(1) < SCRW AND v(2) >= 1 AND v(2) <= SCRW - v(1) AND v(3) >= 1 AND v(3) <= SCRH THEN
+                    AddBuilding CINT(v(1)), CINT(v(2)), CINT(v(3))
+                    cliSkyN = cliSkyN + 1: ok = -1
+                END IF
             END IF
+        CASE "SKYEND"
+            IF cliState = CS_SYNC AND cliGot = 0 AND cliSkyN > 0 AND rest = "" THEN cliGot = 1: ok = -1
         CASE "POS"
-            DIM q1 AS LONG, q2 AS LONG, sn AS INTEGER
-            q1 = INSTR(rest, " "): q2 = INSTR(q1 + 1, rest, " ")
-            IF q1 > 0 AND q2 > q1 THEN
-                sn = VAL(LEFT$(rest, q1 - 1))
-                IF sn = 1 OR sn = 2 THEN
-                    pX(sn) = VAL(MID$(rest, q1 + 1, q2 - q1 - 1))
-                    pY(sn) = VAL(MID$(rest, q2 + 1))
+            IF cliState = CS_SYNC AND (cliGot AND 1) AND ReadInts%(rest, 3, v()) THEN
+                IF (v(1) = 1 OR v(1) = 2) AND v(2) >= 0 AND v(2) < SCRW AND v(3) >= 0 AND v(3) < SCRH THEN
+                    pX(v(1)) = v(2): pY(v(1)) = v(3)
+                    cliGot = cliGot OR (2 * v(1)): ok = -1
                 END IF
             END IF
         CASE "WIND"
-            wind = VAL(rest)
-        CASE "CRATER"
-            DIM r1 AS LONG, r2 AS LONG, cx AS INTEGER, cy AS INTEGER, cr AS INTEGER
-            r1 = INSTR(rest, " "): r2 = INSTR(r1 + 1, rest, " ")
-            IF r1 > 0 AND r2 > r1 THEN
-                cx = VAL(LEFT$(rest, r1 - 1))
-                cy = VAL(MID$(rest, r1 + 1, r2 - r1 - 1))
-                cr = VAL(MID$(rest, r2 + 1))
-                CarveCrater cx, cy, cr
+            IF cliState = CS_SYNC AND (cliGot AND 1) AND ReadInts%(rest, 1, v()) THEN
+                IF ABS(v(1)) <= MAXWIND THEN wind = v(1): cliGot = cliGot OR 8: ok = -1
+            END IF
+        CASE "SCORE"
+            IF cliState >= CS_SYNC AND shotStep = 0 AND ReadInts%(rest, 2, v()) THEN
+                IF v(1) >= 0 AND v(2) >= 0 THEN
+                    pScore(1) = v(1): pScore(2) = v(2)
+                    cliGot = cliGot OR 16: ok = -1
+                END IF
             END IF
         CASE "TURN"
-            IF VAL(rest) = mySeat THEN myTurn = -1
+            IF cliState >= CS_SYNC AND cliGot = 31 AND shotStep = 0 AND ReadInts%(rest, 1, v()) THEN
+                IF v(1) = 1 OR v(1) = 2 THEN
+                    IF cliState = CS_SYNC THEN DrawSkyline
+                    IF v(1) = cliSeat THEN cliState = CS_DRAFT ELSE cliState = CS_IDLE
+                    ok = -1
+                END IF
+            END IF
+        CASE "SHOT"
+            IF cliState >= CS_IDLE AND shotStep = 0 AND ReadInts%(rest, 3, v()) THEN
+                IF (v(1) = 1 OR v(1) = 2) AND v(2) >= 0 AND v(2) <= 90 AND v(3) >= 1 AND v(3) <= 100 THEN
+                    shotP = v(1): shotA = v(2): shotPw = v(3)
+                    shotStep = 1: ok = -1
+                END IF
+            END IF
+        CASE "IMPACT"
+            ok = TakeImpact%(rest)
+        CASE "CRATER"
+            IF ReadInts%(rest, 3, v()) THEN
+                IF v(1) >= 0 AND v(1) < SCRW AND v(2) >= 0 AND v(2) < SCRH AND v(3) >= 1 AND v(3) <= 40 THEN
+                    IF cliState = CS_SYNC AND cliGot = 0 AND cliSkyN > 0 THEN
+                        CarveCrater CINT(v(1)), CINT(v(2)), CINT(v(3)): ok = -1
+                    ELSEIF shotStep = 2 AND v(1) = shotX AND v(2) = shotY THEN
+                        CommitShot CINT(v(3)): ok = -1
+                    END IF
+                END IF
+            END IF
     END SELECT
+
+    IF NOT ok THEN
+        cliError = "unexpected or malformed record: " + PlainText$(lineIn)
+        EXIT SUB
+    END IF
+    ShowRecord lineIn
+    IF shotStep = 3 THEN shotStep = 0: DrawSkyline
+END SUB
+
+FUNCTION TakeImpact% (rest AS STRING)
+    ' IMPACT x y SKY | PLAYER n | OFF. OFF ends the shot; the others need the
+    ' matching CRATER before anything is drawn.
+    DIM p1 AS LONG, p2 AS LONG, whatS AS STRING, v(1 TO 3) AS LONG
+    TakeImpact% = 0
+    IF shotStep <> 1 THEN EXIT FUNCTION
+    p1 = INSTR(rest, " "): IF p1 = 0 THEN EXIT FUNCTION
+    p2 = INSTR(p1 + 1, rest, " "): IF p2 = 0 THEN EXIT FUNCTION
+    IF NOT ReadInts%(LEFT$(rest, p2 - 1), 2, v()) THEN EXIT FUNCTION
+    IF v(1) < -1 OR v(1) > SCRW OR v(2) < -1 OR v(2) > 2000 THEN EXIT FUNCTION
+    whatS = MID$(rest, p2 + 1)
+    shotX = v(1): shotY = v(2)
+    IF whatS = "OFF" THEN
+        CommitShot 0
+    ELSEIF whatS = "SKY" OR whatS = "PLAYER 1" OR whatS = "PLAYER 2" THEN
+        shotStep = 2
+    ELSE
+        EXIT FUNCTION
+    END IF
+    TakeImpact% = -1
+END FUNCTION
+
+SUB CommitShot (rad AS INTEGER)
+    TraceClientShot shotP, shotA, shotPw
+    IF rad > 0 THEN CarveCrater shotX, shotY, rad
+    cliState = CS_IDLE ' the server says whose turn comes next
+    shotStep = 3 ' draw once the record itself is shown
+END SUB
+
+' --- CLIENT SCREEN: records, skyline and the one-line prompt ---
+
+SUB ShowRaw (s AS STRING)
+    ErasePrompt
+    PRINT s
+END SUB
+
+SUB ShowRecord (lineIn AS STRING)
+    ' Plain mode logs every record. Color mode leaves out the ones the
+    ' skyline already shows.
+    DIM sp AS LONG, tok AS STRING, t AS STRING
+    t = PlainText$(lineIn)
+    IF ansiMode = 0 THEN ShowRaw "< " + t: EXIT SUB
+    sp = INSTR(t, " ")
+    IF sp > 0 THEN tok = LEFT$(t, sp - 1) ELSE tok = t
+    IF INSTR("|SEED|SKY|SKYEND|POS|WIND|CRATER|TURN|", "|" + tok + "|") > 0 THEN EXIT SUB
+    IF tok = "SAY" THEN t = "P" + MID$(t, 5, 1) + ": " + MID$(t, 7)
+    IF tok = "INFO" THEN t = MID$(t, 6)
+    ShowInk t
+END SUB
+
+SUB ShowInk (s AS STRING)
+    ' Phosphor green or amber. A classic Windows console prints escape codes
+    ' as text unless a program turns them on, so Windows gets COLOR instead.
+    IF ansiMode = 0 THEN ShowRaw s: EXIT SUB
+    IF INSTR(_OS$, "[WINDOWS]") > 0 THEN
+        ErasePrompt
+        IF ansiMode = 1 THEN COLOR 10 ELSE COLOR 14
+        PRINT s
+        COLOR 7
+    ELSEIF ansiMode = 1 THEN
+        ShowRaw CHR$(27) + "[92m" + s + CHR$(27) + "[0m"
+    ELSE
+        ShowRaw CHR$(27) + "[93m" + s + CHR$(27) + "[0m"
+    END IF
+END SUB
+
+SUB DrawSkyline
+    IF NOT cliBot THEN PrintLocalAsciiMap
+END SUB
+
+SUB Note (s AS STRING)
+    ShowRaw "* " + s
+END SUB
+
+SUB ErasePrompt
+    IF promptOn = 0 THEN EXIT SUB
+    PRINT CHR$(13) + SPACE$(promptLen) + CHR$(13);
+    promptOn = 0
+END SUB
+
+SUB RefreshPrompt
+    ' Redraws the prompt and the unsent draft under whatever just arrived.
+    DIM p AS STRING, d AS STRING
+    IF inMode <> IN_KEYS OR promptOn THEN EXIT SUB
+    SELECT CASE cliState
+        CASE CS_DRAFT: p = "your throw (angle power)> "
+        CASE CS_VERDICT: p = "sent, waiting> "
+        CASE CS_IDLE, CS_SYNC
+            IF cliSeat = 0 THEN p = "watching> " ELSE p = "their throw> "
+        CASE ELSE: p = "waiting for a match> "
+    END SELECT
+    d = draft
+    IF LEN(d) > 50 THEN d = "..." + RIGHT$(d, 47) ' stay on one 80-column row
+    p = p + d
+    PRINT p;
+    promptLen = LEN(p): promptOn = -1
+END SUB
+
+' --- CLIENT INPUT: the network keeps running while the player types ---
+
+SUB OpenKeys (kind AS INTEGER)
+    draft = "": promptOn = 0: inPos = 0: inPart = "": ttyH = 0
+    IF inMode <> IN_KEYS THEN EXIT SUB
+    IF INSTR(_OS$, "[WINDOWS]") > 0 THEN EXIT SUB
+    ' A terminal read normally blocks until Enter. "min 0 time 0" makes it
+    ' return at once, so the loop keeps serving the network. Ctrl+C then
+    ' arrives as a key, and CloseKeys always gets to undo this.
+    IF SHELL("test -t 0 && test -t 1") = 0 THEN
+        IF SHELL("stty -icanon -echo -isig min 0 time 0 < /dev/tty") = 0 THEN
+            ttyH = FREEFILE
+            OPEN "/dev/tty" FOR BINARY AS #ttyH
+            EXIT SUB
+        END IF
+    END IF
+    IF kind = 2 THEN inMode = IN_NONE ELSE inMode = IN_LINE
+END SUB
+
+SUB CloseKeys
+    DIM rc AS LONG
+    IF ttyH = 0 THEN EXIT SUB
+    CLOSE #ttyH: ttyH = 0
+    rc = SHELL("stty icanon echo isig min 1 time 0 < /dev/tty")
+END SUB
+
+SUB PollInput
+    DIM lineIn AS STRING
+    SELECT CASE inMode
+        CASE IN_KEYS
+            IF ttyH > 0 THEN PollTty ELSE PollConsole
+        CASE IN_FILE
+            PollFile
+        CASE IN_LINE
+            ' Blocking fallback: only ask when it is this player's throw.
+            IF cliState = CS_DRAFT THEN
+                LINE INPUT "angle power | SAY text | MAP | QUIT> ", lineIn
+                RunLocalCommand lineIn
+            END IF
+    END SELECT
+END SUB
+
+SUB PollTty
+    DIM ch AS STRING * 1, a AS INTEGER, n AS INTEGER
+    FOR n = 1 TO 64
+        ch = CHR$(0)
+        GET #ttyH, , ch
+        a = ASC(ch)
+        IF a = 0 THEN
+            ' No key is waiting. The Mac C library remembers an empty read as
+            ' the end of the file for good, so open the terminal afresh.
+            CLOSE #ttyH
+            OPEN "/dev/tty" FOR BINARY AS #ttyH
+            escSkip = 0
+            EXIT SUB
+        END IF
+        IF escSkip THEN
+            ' Swallow arrow and function key sequences
+            IF a <> 91 AND a <> 79 AND a >= 64 AND a <= 126 THEN escSkip = 0
+        ELSEIF a = 27 THEN
+            escSkip = -1
+        ELSE
+            TypeKey a
+        END IF
+    NEXT n
+END SUB
+
+SUB PollConsole
+    ' The Windows console reports key positions, read here as a US layout.
+    CONST ROWS = "1234567890-=  qwertyuiop[]  asdfghjkl;'` \zxcvbnm,./"
+    CONST UPPER = "!@#$%^&*()_+  QWERTYUIOP{}  ASDFGHJKL:~~ |ZXCVBNM<>?"
+    DIM k AS LONG, n AS INTEGER, c AS STRING
+    FOR n = 1 TO 64
+        IF _CONSOLEINPUT = 0 THEN EXIT SUB
+        k = _CINP
+        IF ABS(k) = 42 OR ABS(k) = 54 THEN
+            shiftOn = (k > 0)
+        ELSEIF k = 28 THEN
+            TypeKey 13
+        ELSEIF k = 14 THEN
+            TypeKey 8
+        ELSEIF k = 57 THEN
+            TypeKey 32
+        ELSEIF k >= 71 AND k <= 83 THEN
+            c = MID$("789-456+1230.", k - 70, 1)
+            TypeKey ASC(c)
+        ELSEIF k >= 2 AND k <= 53 THEN
+            IF shiftOn THEN c = MID$(UPPER, k - 1, 1) ELSE c = MID$(ROWS, k - 1, 1)
+            IF k = 40 AND shiftOn THEN c = CHR$(34)
+            IF c <> " " THEN TypeKey ASC(c)
+        END IF
+    NEXT n
+END SUB
+
+SUB TypeKey (a AS INTEGER)
+    DIM lineIn AS STRING
+    IF a = 3 OR a = 4 THEN
+        ErasePrompt: CloseKeys
+        PRINT "DISCONNECTED"
+        SYSTEM 0
+    ELSEIF a = 13 OR a = 10 THEN
+        lineIn = draft: draft = ""
+        RunLocalCommand lineIn
+    ELSEIF a = 8 OR a = 127 THEN
+        IF LEN(draft) > 0 THEN draft = LEFT$(draft, LEN(draft) - 1)
+    ELSEIF a >= 32 AND a <= 126 AND LEN(draft) < 100 THEN
+        draft = draft + CHR$(a)
+    ELSE
+        EXIT SUB
+    END IF
+    ErasePrompt
+END SUB
+
+SUB PollFile
+    ' Commands appended to a file, one per line, for scripts and tests.
+    STATIC tick AS LONG
+    DIM fh AS LONG, more AS STRING, nl AS LONG, lineIn AS STRING
+    tick = tick + 1
+    IF tick MOD 6 = 0 AND _FILEEXISTS(inPath) THEN
+        fh = FREEFILE
+        OPEN inPath FOR BINARY AS #fh
+        IF LOF(fh) > inPos THEN
+            more = SPACE$(LOF(fh) - inPos)
+            GET #fh, inPos + 1, more
+            inPos = inPos + LEN(more)
+            inPart = inPart + more
+        END IF
+        CLOSE #fh
+    END IF
+    nl = INSTR(inPart, CHR$(10))
+    IF nl = 0 THEN EXIT SUB
+    lineIn = LEFT$(inPart, nl - 1): inPart = MID$(inPart, nl + 1)
+    IF RIGHT$(lineIn, 1) = CHR$(13) THEN lineIn = LEFT$(lineIn, LEN(lineIn) - 1)
+    RunLocalCommand lineIn
+END SUB
+
+SUB RunLocalCommand (lineIn AS STRING)
+    ' Only a complete, legal throw on this player's turn starts a verdict
+    ' wait. Everything else leaves the turn where it was.
+    DIM t AS STRING, sp AS LONG, cmd AS STRING, rest AS STRING, v(1 TO 3) AS LONG
+    t = _TRIM$(lineIn)
+    IF LEN(t) = 0 THEN EXIT SUB
+    IF t <> PlainText$(t) OR LEN(t) > MAXLINE THEN Note "NOT SENT: use up to 120 plain characters": EXIT SUB
+    sp = INSTR(t, " ")
+    IF sp > 0 THEN
+        cmd = UCASE$(LEFT$(t, sp - 1)): rest = _TRIM$(MID$(t, sp + 1))
+    ELSE
+        cmd = UCASE$(t): rest = ""
+    END IF
+    IF INSTR("0123456789-", LEFT$(cmd, 1)) > 0 THEN rest = t: cmd = "FIRE"
+
+    IF cmd <> "FIRE" THEN
+        IF LEN(rest) > 0 THEN cmd = cmd + " " + rest
+        IF NOT cliBot THEN ShowRaw "> " + cmd
+        SendCommand cmd
+        EXIT SUB
+    END IF
+
+    DO WHILE INSTR(rest, "  ") > 0
+        rest = LEFT$(rest, INSTR(rest, "  ")) + MID$(rest, INSTR(rest, "  ") + 2)
+    LOOP
+    IF cliState <> CS_DRAFT THEN
+        IF cliSeat = 0 THEN
+            Note "NOT SENT: you are not seated"
+        ELSE
+            draft = t ' keep it ready for the next turn
+            Note "NOT SENT: not your throw yet"
+        END IF
+        EXIT SUB
+    END IF
+    IF NOT ReadInts%(rest, 2, v()) THEN Note "NOT SENT: type an angle and a power, like 52 68": EXIT SUB
+    IF v(1) < 0 OR v(1) > 90 OR v(2) < 1 OR v(2) > 100 THEN Note "NOT SENT: angle 0..90, power 1..100": EXIT SUB
+    cliState = CS_VERDICT
+    ShowRaw "> FIRE " + NumS$(v(1)) + " " + NumS$(v(2))
+    SendCommand "FIRE " + NumS$(v(1)) + " " + NumS$(v(2))
 END SUB
 
 SUB ClearTrailGrid
@@ -1129,15 +1625,8 @@ END SUB
 SUB PrintLocalAsciiMap
     DIM row AS INTEGER, col AS INTEGER, wx AS INTEGER, wy AS INTEGER
     DIM lineS AS STRING, ch AS STRING
-    DIM cPre AS STRING, cRst AS STRING
-    IF ansiMode = 1 THEN
-        cPre = CHR$(27) + "[92m": cRst = CHR$(27) + "[0m"
-    ELSEIF ansiMode = 2 THEN
-        cPre = CHR$(27) + "[93m": cRst = CHR$(27) + "[0m"
-    ELSE
-        cPre = "": cRst = ""
-    END IF
-    PRINT cPre + "+--- SKYLINE (WIND=" + _TRIM$(STR$(wind)) + ") --------------------------------------+" + cRst
+    lineS = "+--- SKYLINE (WIND=" + NumS$(wind) + ") "
+    ShowInk lineS + STRING$(63 - LEN(lineS), "-") + "+"
     FOR row = 13 TO 0 STEP -1
         lineS = "|"
         wy = row * 24
@@ -1161,7 +1650,7 @@ SUB PrintLocalAsciiMap
             END IF
             lineS = lineS + ch
         NEXT col
-        PRINT cPre + lineS + "|" + cRst
+        ShowInk lineS + "|"
     NEXT row
-    PRINT cPre + "+--------------------------------------------------------------+" + cRst
+    ShowInk "+--------------------------------------------------------------+"
 END SUB
