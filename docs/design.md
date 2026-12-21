@@ -48,8 +48,13 @@ Players can mix classic numeric precision with modern direct controls seamlessly
 - **Mouse aim:** drag from the active rooftop to preview direction/power vector; release fires (right-click cancels).
 - **Fire:** `Space` or `Enter`.
 - **Payload (Arsenal mode):** `Z` (360K standard), `X` (1.44M heavy), `V` (RAID 3-disk burst), `B` (ZIP elastic skipper).
-- **View, help, and audio:** `P` (Green/Amber phosphor), `C` (scanlines), `G` (ghost trail), `M` (mute synth audio), `H` (quick-help overlay), `F11` (fullscreen).
+- **View, help, and audio:** `P` (Green/Amber phosphor), `C` (scanlines), `G` (ghost trail), `M` (mute synth audio), `F` (full or reduced motion), `H` (quick-help overlay), `F11` (fullscreen).
 - **Match:** `R` (rematch), `N` (new seed), `L` (save match transcript on match end), `Esc` (close help / return to title / quit).
+
+### Comfort and remembered choices
+
+- **Reduced motion** (`F` or `--calm`) turns off screen shake, the hit pause, blast flash, shockwave, sparks, blinking lights, drifting streaks and the title demo. Wind stays readable from the gauge and the windsock. It never changes a match: same seed and throws, same result.
+- Color, scanlines, ghost arcs, mute, motion, ruleset and opponent are remembered in `qbarrage.cfg`, a small text file next to the program. A missing or damaged line falls back to its default, and a disk that cannot be written does not stop the game. Command-line options apply to one run and are saved only if you then change a setting.
 
 ## Modes and payloads
 
@@ -62,7 +67,7 @@ Players can mix classic numeric precision with modern direct controls seamlessly
 
 ## Deterministic match seeds
 
-Rather than relying on platform-specific `RND`, qbarrage uses a portable 32-bit Park-Miller / LCG PRNG specified in [docs/math.md](math.md). Any positive integer seed produces the exact same skyline, rooftop seats, lit windows, and round wind sequence on Windows, Linux, and macOS, across both `QBARRAGE.BAS` and `NETPLAY.BAS`.
+Rather than relying on platform-specific `RND`, qbarrage uses the portable 32-bit LCG specified in [docs/math.md](math.md) 1.8. In `QBARRAGE.BAS` a seed fixes the skyline, rooftop seats, lit windows and wind of every round of a match, whatever is thrown. The title screen shows the seed: press `E` to type one a friend gave you, or `S` for another. `NETPLAY.BAS` matches are also repeatable, but its simpler buildings give different skylines for the same seed.
 
 ## Procedural retro audio
 

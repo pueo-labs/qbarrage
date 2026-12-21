@@ -118,3 +118,11 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - `--bench` plays each skyline twice with the rooftops swapped and prints the score with a 95% interval and a verdict.
 
 **Exit:** the TCP suite checks tier order, the interval and the share of unfinished rounds (at most 4%) on every OS.
+
+## Wave 14: shared seeds, comfort settings and tests of the real game (done)
+
+- The title screen accepts a typed seed. A seed now fixes every round: before, the number of throws and even the sparks changed later skylines.
+- Reduced motion (`F` or `--calm`), and choices are remembered in `qbarrage.cfg`.
+- `test/make_game_test.mjs` joins the real `QBARRAGE.BAS` routines with a test driver, so CI plays the listing itself without a window. Before, CI only compiled it.
+
+**Exit:** the game driver replays 9 rounds in 6 different ways, compares whole matches with motion on and off, and checks opponents, settings files and seed typing on every OS.

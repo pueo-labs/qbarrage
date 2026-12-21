@@ -7,11 +7,14 @@ CONST SCRW = 640, SCRH = 400
 CONST GRAV = 200.0#, VMAX = 357.7708763999664#
 CONST DT = 1.0# / 60.0#, PI = 3.141592653589793#
 CONST MAXWIND = 60, WINSCORE = 3, BOUNCE_E = 0.72#
+CONST CFG = "qbarrage.cfg"
 
 DIM SHARED prng AS _INTEGER64, matchSeed AS LONG
 DIM SHARED palMode AS INTEGER, scanOn AS INTEGER
 DIM SHARED ghostOn AS INTEGER, muteOn AS INTEGER
 DIM SHARED arsenalOn AS INTEGER, aiTier AS INTEGER
+DIM SHARED calmOn AS INTEGER, animT AS LONG, lastCfg AS STRING
+DIM SHARED seedOn AS INTEGER, seedBuf AS STRING
 DIM SHARED cBg AS _UNSIGNED LONG, cDim AS _UNSIGNED LONG
 DIM SHARED cMid AS _UNSIGNED LONG, cCore AS _UNSIGNED LONG
 DIM SHARED cHi AS _UNSIGNED LONG, cGlow1 AS _UNSIGNED LONG
@@ -80,7 +83,9 @@ DIM SHARED aiGoalA AS INTEGER, aiGoalP AS INTEGER
 DIM SHARED mouseArmed AS INTEGER, demoT AS INTEGER
 
 InitDefaults
+LoadSettings
 ParseArgs
+lastCfg = Settings$
 SCREEN _NEWIMAGE(SCRW, SCRH, 32)
 _TITLE "qbarrage - rooftop floppy duel"
 bgImg = _NEWIMAGE(SCRW, SCRH, 32)
@@ -94,6 +99,8 @@ BuildSkyline
 
 DO
     frameCnt = frameCnt + 1
+    ' animT drives everything that blinks; reduced motion stops it
+    IF calmOn THEN animT = 0 ELSE animT = animT + 1
     UpdateAmbience
     UpdateSparks
     IF shakeT > 0 THEN shakeT = shakeT - 1
@@ -115,8 +122,13 @@ DO
 
     RenderFrame
     _DISPLAY
+    IF Settings$ <> lastCfg THEN SaveSettings
     _LIMIT 60
 LOOP
+
+' A full or read-only disk must not stop the game
+DiskTrouble:
+RESUME NEXT
 
 ' === PART 1: INITIALIZATION, PALETTE, AND BACKDROP ===
 
@@ -124,8 +136,65 @@ SUB InitDefaults
     palMode = 0: scanOn = -1: ghostOn = -1: muteOn = 0
     arsenalOn = 0: aiTier = 2: demoT = 70: curP = 1
     matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
-    gameState = 0
+    gameState = 0: calmOn = 0
 END SUB
+
+' Settings live in a small text file next to the program
+FUNCTION Settings$ ()
+    DIM s AS STRING
+    s = "amber=" + _TRIM$(STR$(palMode)) + CHR$(10)
+    s = s + "scanlines=" + _TRIM$(STR$(-scanOn)) + CHR$(10)
+    s = s + "ghost=" + _TRIM$(STR$(-ghostOn)) + CHR$(10)
+    s = s + "mute=" + _TRIM$(STR$(-muteOn)) + CHR$(10)
+    s = s + "calm=" + _TRIM$(STR$(-calmOn)) + CHR$(10)
+    s = s + "arsenal=" + _TRIM$(STR$(-arsenalOn)) + CHR$(10)
+    Settings$ = s + "opponent=" + _TRIM$(STR$(aiTier)) + CHR$(10)
+END FUNCTION
+
+SUB SaveSettings
+    DIM fh AS LONG
+    lastCfg = Settings$
+    ON ERROR GOTO DiskTrouble
+    fh = FREEFILE
+    OPEN CFG FOR OUTPUT AS #fh
+    PRINT #fh, lastCfg;
+    CLOSE #fh
+    ON ERROR GOTO 0
+END SUB
+
+SUB LoadSettings
+    DIM fh AS LONG, l AS STRING, p AS LONG, v AS INTEGER, n AS LONG
+    IF _FILEEXISTS(CFG) = 0 THEN EXIT SUB
+    ON ERROR GOTO DiskTrouble
+    fh = FREEFILE
+    OPEN CFG FOR BINARY AS #fh
+    n = LOF(fh): IF n > 400 THEN n = 400
+    l = SPACE$(n)
+    GET #fh, , l
+    CLOSE #fh
+    ON ERROR GOTO 0
+    l = CHR$(10) + LCASE$(l)
+    ' Anything missing or out of range keeps its default
+    v = ReadSetting%(l, "amber", 1): IF v >= 0 THEN palMode = v
+    v = ReadSetting%(l, "scanlines", 1): IF v >= 0 THEN scanOn = -v
+    v = ReadSetting%(l, "ghost", 1): IF v >= 0 THEN ghostOn = -v
+    v = ReadSetting%(l, "mute", 1): IF v >= 0 THEN muteOn = -v
+    v = ReadSetting%(l, "calm", 1): IF v >= 0 THEN calmOn = -v
+    v = ReadSetting%(l, "arsenal", 1): IF v >= 0 THEN arsenalOn = -v
+    v = ReadSetting%(l, "opponent", 3): IF v >= 0 THEN aiTier = v
+END SUB
+
+FUNCTION ReadSetting% (all AS STRING, nam AS STRING, top AS INTEGER)
+    DIM p AS LONG, v AS INTEGER, after AS STRING
+    ReadSetting% = -1
+    p = INSTR(all, CHR$(10) + nam + "=")
+    IF p = 0 THEN EXIT FUNCTION
+    p = p + LEN(nam) + 2
+    v = INSTR("0123456789", MID$(all, p, 1)) - 1
+    after = MID$(all, p + 1, 1)
+    IF p > LEN(all) OR after > CHR$(32) THEN EXIT FUNCTION
+    IF v >= 0 AND v <= top THEN ReadSetting% = v
+END FUNCTION
 
 SUB ParseArgs
     DIM i AS LONG, a AS STRING
@@ -134,6 +203,7 @@ SUB ParseArgs
         IF a = "--amber" THEN palMode = 1
         IF a = "--green" THEN palMode = 0
         IF a = "--mute" THEN muteOn = -1
+        IF a = "--calm" THEN calmOn = -1
         IF a = "--arsenal" THEN arsenalOn = -1
         IF a = "--seed" AND i < _COMMANDCOUNT THEN
             matchSeed = VAL(COMMAND$(i + 1))
@@ -483,6 +553,8 @@ END SUB
 
 SUB StartRound
     roundNum = roundNum + 1
+    ' Each round has its own seed, so throws cannot change a skyline
+    SeedPrng matchSeed + (roundNum - 1) * 100003
     BuildSkyline
     wind = RandRange%(-MAXWIND, MAXWIND)
     curP = ((roundNum - 1) MOD 2) + 1
@@ -753,11 +825,12 @@ SUB SpawnSparks (xc AS INTEGER, yc AS INTEGER, count AS INTEGER)
     n = 0
     FOR i = 1 TO 48
         IF spLife(i) <= 0 THEN
-            ang = RandRange%(0, 359) * PI / 180.0#
-            spd = 24.0# + RandRange%(0, 108)
+            ' RND, not Next15&: looks must never move the match dice
+            ang = RND * 2.0# * PI
+            spd = 24.0# + RND * 108.0#
             spX(i) = xc: spY(i) = yc
             spVx(i) = COS(ang) * spd: spVy(i) = SIN(ang) * spd
-            spLife(i) = RandRange%(16, 40)
+            spLife(i) = 16 + INT(RND * 25)
             n = n + 1
             IF n >= count THEN EXIT FOR
         END IF
@@ -765,11 +838,12 @@ SUB SpawnSparks (xc AS INTEGER, yc AS INTEGER, count AS INTEGER)
 END SUB
 
 SUB SpawnBoom (xc AS INTEGER, yc AS INTEGER, rad AS INTEGER)
+    SndBoom
+    IF calmOn THEN EXIT SUB
     shakeT = 13: hitStop = 3
     waveX = xc: waveY = yc: waveR = 3: waveMax = rad * 2 + 16
     boomX = xc: boomY = yc: boomT = 22: boomMaxR = rad + 6
     SpawnSparks xc, yc, 40
-    SndBoom
 END SUB
 
 ' === PART 3: BUILT-IN 3-TIER SYSOP AI (docs/math.md 1.7) ===
@@ -966,6 +1040,11 @@ SUB HandleGlobalKeys (k AS LONG)
     IF k = 99 OR k = 67 THEN scanOn = NOT scanOn
     IF k = 103 OR k = 71 THEN ghostOn = NOT ghostOn
     IF k = 109 OR k = 77 THEN muteOn = NOT muteOn
+    IF k = 102 OR k = 70 THEN
+        calmOn = NOT calmOn
+        IF calmOn THEN SetStatus "REDUCED MOTION" _
+            ELSE SetStatus "FULL MOTION"
+    END IF
     IF k = 104 OR k = 72 OR k = 63 THEN helpOn = NOT helpOn
     IF k = 34048 THEN
         IF _FULLSCREEN = 0 THEN
@@ -979,7 +1058,7 @@ END SUB
 SUB StepTitle
     ' Live attract-mode background floppies arcing across the skyline
     demoT = demoT - 1
-    IF demoT <= 0 AND shotAct(1) = 0 THEN
+    IF demoT <= 0 AND shotAct(1) = 0 AND NOT calmOn THEN
         DIM dp AS INTEGER, da AS INTEGER, dpw AS INTEGER
         dp = ((frameCnt \ 120) MOD 2) + 1
         da = 42 + (frameCnt MOD 22): dpw = 54 + (frameCnt MOD 26)
@@ -993,7 +1072,9 @@ SUB StepTitle
     DO
         k = _KEYHIT
         IF k = 0 THEN EXIT DO
+        IF seedOn THEN TypeSeed k: _CONTINUE
         HandleGlobalKeys k
+        IF k = 101 OR k = 69 THEN seedOn = -1: seedBuf = ""
         IF k = 49 THEN aiTier = 0
         IF k = 50 THEN aiTier = 1
         IF k = 51 THEN aiTier = 2
@@ -1010,6 +1091,23 @@ SUB StepTitle
         END IF
     LOOP
     DO WHILE _MOUSEINPUT: LOOP
+END SUB
+
+SUB TypeSeed (k AS LONG)
+    IF k >= 48 AND k <= 57 AND LEN(seedBuf) < 5 THEN
+        seedBuf = seedBuf + CHR$(k)
+    ELSEIF k = 8 AND LEN(seedBuf) > 0 THEN
+        seedBuf = LEFT$(seedBuf, LEN(seedBuf) - 1)
+    ELSEIF k = 27 THEN
+        seedOn = 0
+    ELSEIF k = 13 THEN
+        seedOn = 0
+        IF VAL(seedBuf) > 0 THEN
+            matchSeed = VAL(seedBuf)
+            SeedPrng matchSeed
+            BuildSkyline
+        END IF
+    END IF
 END SUB
 
 SUB StepAim
@@ -1250,6 +1348,7 @@ SUB SaveMatchLog
     DIM fn AS STRING, fh AS LONG, i AS INTEGER
     fn = _STARTDIR$ + "qbarrage-match-" + _TRIM$(STR$(matchSeed))
     fn = fn + ".txt"
+    ON ERROR GOTO DiskTrouble
     fh = FREEFILE
     OPEN fn FOR OUTPUT AS #fh
     PRINT #fh, "QBARRAGE MATCH LOG SEED=" + _TRIM$(STR$(matchSeed))
@@ -1259,12 +1358,19 @@ SUB SaveMatchLog
         PRINT #fh, recLog(i)
     NEXT i
     CLOSE #fh
-    SetStatus "SAVED qbarrage-match-" + _TRIM$(STR$(matchSeed)) + ".txt"
+    ON ERROR GOTO 0
+    IF _FILEEXISTS(fn) THEN
+        SetStatus "SAVED qbarrage-match-" + _
+            _TRIM$(STR$(matchSeed)) + ".txt"
+    ELSE
+        SetStatus "COULD NOT SAVE THE MATCH LOG"
+    END IF
 END SUB
 
 SUB UpdateAmbience
     DIM i AS INTEGER
     FOR i = 1 TO 36
+        IF calmOn THEN EXIT FOR
         moteX(i) = moteX(i) + wind * 0.05#
         IF moteX(i) < 0 THEN moteX(i) = SCRW - 1
         IF moteX(i) >= SCRW THEN moteX(i) = 0
@@ -1319,15 +1425,15 @@ SUB DrawSysop (p AS INTEGER, ox AS INTEGER, oy AS INTEGER)
     LINE (sx - s * 15, sy - 9)-(sx - s * 6, sy - 1), cMid, BF
     LINE (sx - s * 14, sy - 8)-(sx - s * 7, sy - 4), cBg, BF
     LINE (sx - s * 13, sy - 7)-(sx - s * 8, sy - 7), cCore
-    IF ((frameCnt \ 12 + p) MOD 2) = 0 THEN
+    IF ((animT \ 12 + p) MOD 2) = 0 THEN
         PSET (sx - s * 12, sy - 5), cHi
     END IF
     PSET (sx - s * 14, sy - 2), cHi
-    IF ((frameCnt \ 7) MOD 2) = 0 THEN PSET (sx - s * 12, sy - 2), cCore
+    IF ((animT \ 7) MOD 2) = 0 THEN PSET (sx - s * 12, sy - 2), cCore
 
     IF hitP = p THEN
         COLOR cHi, _RGBA32(0, 0, 0, 0)
-        IF ((frameCnt \ 10) MOD 2) = 0 THEN
+        IF ((animT \ 10) MOD 2) = 0 THEN
             _PRINTSTRING (sx - 38, sy - 30), "NO CARRIER"
         END IF
         EXIT SUB
@@ -1335,7 +1441,7 @@ SUB DrawSysop (p AS INTEGER, ox AS INTEGER, oy AS INTEGER)
 
     duck = 0
     IF gameState = 2 AND IsThreatNear%(p) THEN duck = 2
-    bob = ((frameCnt \ 28 + p) MOD 2)
+    bob = ((animT \ 28 + p) MOD 2)
     sy = sy + duck
 
     ' Legs, coat torso, head with headset/visor glint
@@ -1369,7 +1475,7 @@ SUB DrawFloppy (wx AS INTEGER, wy AS INTEGER, _
     sx = wx + ox: sy = SCRH - 1 - wy + oy
     GlowDisc sx, sy, 11, cGlow2
     GlowDisc sx, sy, 6, cGlow1
-    ph = (frameCnt \ 3) MOD 4
+    ph = (animT \ 3) MOD 4
     IF ph = 0 OR ph = 2 THEN
         ' Classic 5.25" square floppy sleeve + hub + notch
         LINE (sx - 4, sy - 4)-(sx + 4, sy + 4), cCore, BF
@@ -1541,8 +1647,8 @@ SUB RenderFrame
     DIM ox AS INTEGER, oy AS INTEGER, i AS INTEGER, j AS INTEGER
     ox = 0: oy = 0
     IF shakeT > 0 THEN
-        ox = ((frameCnt * 17) MOD 7) - 3
-        oy = ((frameCnt * 31) MOD 7) - 3
+        ox = ((animT * 17) MOD 7) - 3
+        oy = ((animT * 31) MOD 7) - 3
     END IF
 
     ' 1. Pre-baked phosphor horizon haze, crescent moon, parallax city
@@ -1550,7 +1656,7 @@ SUB RenderFrame
 
     ' 2. Layered twinkling stars and drifting wind streaks
     FOR i = 1 TO 55
-        IF ((frameCnt + starP(i)) MOD 70) < 48 THEN
+        IF ((animT + starP(i)) MOD 70) < 48 THEN
             PSET (starX(i), starY(i)), cDim
         ELSE
             PSET (starX(i), starY(i)), cCore
@@ -1573,15 +1679,15 @@ SUB RenderFrame
 
     ' 4. Blinking antenna beacons, dish pulses, and animated windsock
     FOR i = 1 TO bCount
-        IF antH(i) > 0 AND ((frameCnt \ 20 + i) MOD 2) = 0 THEN
+        IF antH(i) > 0 AND ((animT \ 20 + i) MOD 2) = 0 THEN
             DIM bx AS INTEGER, by AS INTEGER
             bx = antX(i) + ox: by = SCRH - 1 - (bH(i) + antH(i)) + oy
             GlowDisc bx, by, 4, cGlow1
             PSET (bx, by), cHi
         END IF
-        IF dishX(i) > 0 AND ((frameCnt + i * 17) MOD 90) < 24 THEN
+        IF dishX(i) > 0 AND ((animT + i * 17) MOD 90) < 24 THEN
             DIM dr AS INTEGER
-            dr = 4 + (((frameCnt + i * 17) MOD 90) \ 3)
+            dr = 4 + (((animT + i * 17) MOD 90) \ 3)
             CIRCLE (dishX(i) + ox, SCRH - 1 - (dishY(i) + 12) + oy), _
                 dr, cGlow1, 0.4, 2.7
         END IF
@@ -1681,7 +1787,7 @@ SUB DrawWindsock (ox AS INTEGER, oy AS INTEGER)
     IF wl = 0 THEN
         LINE (fx, fy - 17)-(fx + 2, fy - 11), cCore
     ELSE
-        rip = INT(SIN(frameCnt * 0.25#) * 2.0#)
+        rip = INT(SIN(animT * 0.25#) * 2.0#)
         LINE (fx, fy - 18)-(fx + wl, fy - 16 + rip), cHi
         LINE (fx, fy - 14)-(fx + wl, fy - 15 + rip), cCore
         LINE (fx + wl, fy - 16 + rip)-(fx + wl, fy - 15 + rip), cHi
@@ -1744,12 +1850,18 @@ SUB DrawTitleOverlay
         m = "P3 PHOSPHOR AMBER"
     END IF
     _PRINTSTRING (126, 170), "[P]   MONITOR  : " + m
-    _PRINTSTRING (126, 192), "[S]   SEED     : " + _
-        _TRIM$(STR$(matchSeed))
+    IF seedOn THEN
+        m = "TYPE IT: " + seedBuf + "_  [ENTER]"
+    ELSE
+        m = _TRIM$(STR$(matchSeed)) + "  (E: TYPE A SEED)"
+    END IF
+    _PRINTSTRING (126, 192), "[S/E] SEED     : " + m
+    IF calmOn THEN m = "REDUCED" ELSE m = "FULL"
+    _PRINTSTRING (126, 214), "[F]   MOTION   : " + m
     COLOR cMid, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (126, 224), _
+    _PRINTSTRING (126, 240), _
         "0-9/TAB, ARROWS, OR MOUSE TO AIM - [H] HELP"
-    IF ((frameCnt \ 22) MOD 2) = 0 THEN
+    IF ((animT \ 22) MOD 2) = 0 THEN
         COLOR cHi, _RGBA32(0, 0, 0, 0)
     ELSE
         COLOR cCore, _RGBA32(0, 0, 0, 0)
@@ -1776,13 +1888,15 @@ SUB DrawHelpOverlay
     _PRINTSTRING (110, 200), _
         "P / C / G / M : Palette / CRT / Ghost / Mute"
     _PRINTSTRING (110, 220), "F11 / H / ESC : Fullscreen / Help / Menu"
+    _PRINTSTRING (110, 240), _
+        "F             : Full or reduced motion"
     COLOR cMid, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (110, 252), _
+    _PRINTSTRING (110, 266), _
         "ZIP DISK: Bounces ONCE off buildings (e=0.72)!"
-    _PRINTSTRING (110, 272), _
+    _PRINTSTRING (110, 286), _
         "WIND: Tailwind favors >45 deg; headwind <45."
     COLOR cHi, _RGBA32(0, 0, 0, 0)
-    _PRINTSTRING (212, 310), "PRESS [H] OR [ESC] TO CLOSE"
+    _PRINTSTRING (212, 316), "PRESS [H] OR [ESC] TO CLOSE"
 END SUB
 
 SUB DrawRoundBanner
