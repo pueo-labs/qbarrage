@@ -18,37 +18,25 @@ if (-not $Qb64pe) {
 
 New-Item -ItemType Directory -Force -Path "$RootDir\build" | Out-Null
 
-# The compiler keeps each scratch object (internal/temp*/qbx.o) between runs
-# and lets make compare timestamps, so back-to-back compiles can link the
-# previous program (QB64-Phoenix-Edition/QB64pe issue 848). Dropping the
-# objects before every batch forces a real compile.
+# The compiler keeps its scratch object (internal/temp*/qbx.o) between runs and
+# lets make compare timestamps, so back-to-back compiles can link the previous
+# program (QB64-Phoenix-Edition/QB64pe issue 848). Dropping the object first
+# forces a real compile. Compiles run one at a time on purpose: every compiler
+# process shares internal/config, and two that start together can stop each
+# other.
 $Qb64pe = (Resolve-Path (Get-Command $Qb64pe).Source).Path
 $Qb64peDir = Split-Path -Parent $Qb64pe
-$Jobs = if ($env:JOBS) { [int]$env:JOBS } else { 4 }
 
-# Compiles source/output pairs, at most $Jobs at a time. The compiler takes an
-# exclusive lock on a scratch folder per process, so a batch is safe.
 function Invoke-CompileAll {
     param([string[][]]$Pairs)
-    for ($i = 0; $i -lt $Pairs.Count; $i += $Jobs) {
-        Remove-Item "$Qb64peDir\internal\temp*\qbx.o" -Force -ErrorAction SilentlyContinue
-        $last = [Math]::Min($i + $Jobs, $Pairs.Count) - 1
-        $running = foreach ($pair in $Pairs[$i..$last]) {
-            $src, $out = $pair
-            Write-Host "[build] $src -> $out"
-            Remove-Item "$RootDir\$out" -Force -ErrorAction SilentlyContinue
-            $proc = Start-Process -FilePath $Qb64pe -PassThru -NoNewWindow `
-                -ArgumentList "-x -w `"$RootDir\$src`" -o `"$RootDir\$out`"" `
-                -RedirectStandardOutput "$RootDir\$out.log" -RedirectStandardError "$RootDir\$out.err.log"
-            $null = $proc.Handle  # keeps ExitCode readable after exit
-            [pscustomobject]@{ Proc = $proc; Out = $out }
-        }
-        foreach ($job in $running) {
-            $job.Proc.WaitForExit()
-            if ($job.Proc.ExitCode -ne 0 -or -not (Test-Path "$RootDir\$($job.Out)")) {
-                Get-Content "$RootDir\$($job.Out).log", "$RootDir\$($job.Out).err.log" | Write-Host
-                throw "Compile failed for $($job.Out) (exit $($job.Proc.ExitCode))"
-            }
+    foreach ($pair in $Pairs) {
+        $src, $out = $pair
+        Write-Host "[build] $src -> $out"
+        Remove-Item "$RootDir\$out", "$Qb64peDir\internal\temp*\qbx.o" -Force -ErrorAction SilentlyContinue
+        $log = & $Qb64pe -x -w "$RootDir\$src" -o "$RootDir\$out" 2>&1
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$RootDir\$out")) {
+            $log | Write-Host
+            throw "Compile failed for $src (exit $LASTEXITCODE)"
         }
     }
 }
