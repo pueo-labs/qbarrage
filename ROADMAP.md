@@ -140,3 +140,13 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - `test/protected/run.mjs` compares the same match on both routes and checks every refusal in throwaway containers.
 
 **Exit:** the container test passes on Linux CI. Not covered: a real internet path, and stunnel on Windows or macOS.
+
+## Wave 17: the starter in a browser (done)
+
+- After two portability fixes, the same `STARTER.BAS` text plays in QB64-PE and in QBJS; what was and was not checked is in [docs/research.md](docs/research.md). Nothing is bundled or hosted.
+
+## Still open
+
+- A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).
+- Ask QB64-PE for a bind address in `_OPENHOST` (Wave 6).
+- Drop the stale-object workaround once QB64-PE ships the fix; review by Mar 31, 2027 (Wave 9).

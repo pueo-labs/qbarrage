@@ -43,3 +43,14 @@ Tested locally against the official v4.7.0-GLFW release binary; the build and te
 
 - Confirm whether the QB64-PE IDE's auto-formatting ever alters characters inside string literals (the proof-code normalization assumes it does not).
 - Upstream feature inquiry: adding an optional bind address to `_OPENHOST` so loopback-only accept can become a true loopback bind.
+
+## The starter listing in a browser
+
+Tried on Dec 21, 2026 with [QBJS](https://github.com/boxgaming/qbjs) commit `68a2a73`, a separate MIT-licensed project that runs a QBasic dialect in the browser. The unmodified `STARTER.BAS` was exported as a page and played in headless Edge with typed throws.
+
+- The first version compiled and drew correctly but played wrongly. QBJS `POINT` finds no color at a fractional position, so floppies flew through buildings; QB64-PE rounds the position. `_LIMIT 240` ran about four times too slowly, because the browser loop reached only about 60 passes a second.
+- `STARTER.BAS` now reads `POINT(INT(x), INT(y))` and waits once every four steps. The same text then hit buildings, left craters and flew at the right speed in both.
+- Not checked in the browser: sound, a whole match, phones and other browsers. CI tests the starter with QB64-PE only.
+- `QBARRAGE.BAS` is not a candidate: the [keyword list](https://raw.githubusercontent.com/wiki/boxgaming/qbjs/Supported-Keywords.md) lacks `_SNDRAW`, `_BLEND` and `_INTEGER64`.
+
+Decision: tell readers they can paste the starter into QBJS. Do not bundle QBJS or host a copy.

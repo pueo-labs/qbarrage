@@ -68,22 +68,22 @@ END SUB
 
 FUNCTION Throw (who, angle, power)
     ' Flies one floppy. Returns the player who was hit, or 0.
-    DIM side, a, v, t, x, y, p, dx, dy, c AS _UNSIGNED LONG
+    DIM side, a, v, t, x, y, p, dx, dy, n, c AS _UNSIGNED LONG
     IF who = 1 THEN side = 1 ELSE side = -1
     a = angle * 3.14159 / 180
     v = FULLPOWER * power / 100
     DO
-        t = t + 1 / 240
+        n = n + 1: t = n / 240
         x = roofX(who) + side * 9
         x = x + side * v * COS(a) * t + wind * t * t / 2
         y = roofY(who) - 15 - v * SIN(a) * t + GRAVITY * t * t / 2
         IF x < 0 OR x > 639 OR y > 399 THEN EXIT FUNCTION
         IF y > 34 THEN
-            c = POINT(x, y)
+            c = POINT(INT(x), INT(y))
             IF c = wall OR c = ink THEN EXIT DO
             PSET (x, y), trail
         END IF
-        _LIMIT 240
+        IF n MOD 4 = 0 THEN _LIMIT 60
     LOOP
 
     ' Bang: a bright disc, then a hole in the skyline

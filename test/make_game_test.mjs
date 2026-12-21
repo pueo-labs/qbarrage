@@ -27,5 +27,6 @@ join("QBARRAGE.BAS", "\nInitDefaults\nLoadSettings\n", "\n' === PART 1:", "test/
 );
 // The starter paces itself by waiting; the test does not need to
 join("STARTER.BAS", "\nSCREEN _NEWIMAGE", "\nSUB SetColors\n", "test/starter_driver.bas", "test_starter.bas", (t) =>
-  t.replace("        _LIMIT 240\n", "").replace("    _DELAY .15\n", "")
+  // cut() stops the build if the wait is no longer where we expect it
+  cut(cut(t, "        IF n MOD 4 = 0 THEN _LIMIT 60\n").join(""), "    _DELAY .15\n").join("")
 );
