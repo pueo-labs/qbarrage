@@ -126,3 +126,10 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - `test/make_game_test.mjs` joins the real `QBARRAGE.BAS` routines with a test driver, so CI plays the listing itself without a window. Before, CI only compiled it.
 
 **Exit:** the game driver replays 9 rounds in 6 different ways, compares whole matches with motion on and off, and checks opponents, settings files and seed typing on every OS.
+
+## Wave 15: a first listing you can finish (done)
+
+- `STARTER.BAS`: a complete two-player duel in 105 lines and about 2,700 characters to type, against about 53,000 for the full game. It is Listing 1 in the magazine.
+- The magazine prints five one-line experiments after it. The typesetter looks up each line and stops if the text has changed.
+
+**Exit:** a test driver runs the real starter routines on every OS: landings match the closed form, and each player can win every generated city.

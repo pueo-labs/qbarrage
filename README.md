@@ -31,6 +31,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 - **Exact, explainable physics:** closed-form parabolic flight with wind and gravity, a 4-connected pixel walk that no one-pixel wall can leak through, and reproducible integer disc craters ([docs/math.md](docs/math.md)).
 - **Warm phosphor CRT look:** 640x400 32-bit renderer with live-switchable P1 Green or P3 Amber palettes, phosphor horizon haze, parallax background city silhouette, glowing crescent moon, cross-twinkle stars, optional scanlines, Art-Deco setbacks, destructible lit office windows, water towers, pulsing satellite dishes, blinking antennas, an animated rooftop windsock, expressive ducking/celebrating sysops, detailed 5.25-inch floppies, cooling fireballs, floating impact popups, oscilloscope console HUD (score LEDs, power bars, wind chevrons), block-pixel title banner with live attract mode, and previous-shot ghost arcs. No neon, no magenta.
 - **Modern controls and modes:** hot-seat 2-player or vs. 3-tier built-in Sysop AI (`300 BAUD`, `2400 BAUD`, `56K`), unified numeric (`0-9` + `Tab`), arrow/WASD, and mouse drag-to-fire controls with a 4-dot live physics launch preview, in-game `H` quick help, match seeds you can share (`E` on the title screen: same seed, same skylines and winds), reduced motion (`F` or `--calm`), remembered settings, Match End telemetry card + `L` replay log export, procedural `_SNDRAW` retro synth audio, plus Classic (`360K`) and Arsenal (`360K`, `1.44M`, `RAID`, `ZIP` elastic skipper) rulesets ([docs/design.md](docs/design.md)).
+- **A first listing in two pages:** `STARTER.BAS` is a complete two-player duel in 105 lines, with the same gravity and power scale as the big game and five one-line experiments in the magazine. Type it first.
 - **The type-in edition:** `QBARRAGE.BAS` and `PROOF.BAS` are formatted as a magazine listing with every line at most 72 characters, accompanied by a three-character proof code per line and a whole-program Fletcher-251 code. `PROOF.BAS` verifies your typed listing, names the page and row of a typo or a dropped or extra line, and prints page checkpoints to compare with the paper copy; the printable HTML magazine issue also includes an offline single-line and full-file diff proofreader plus P1 Green / P3 Amber / Paper switcher.
 - **The network chapter:** `NETPLAY.BAS`, separate from the offline type-in core, adds an authoritative plain-text TCP server (`--serve`, `--vs-ai`, `--keep-alive`, `--log`, `WATCH`, `HELP`/`MAP`/`STATUS`), an ANSI phosphor terminal client (`--join --ansi` / `--amber`) with trajectory arc rendering, a spectator terminal (`--watch`), a built-in `--bot` client, an automated arena benchmark (`--bench`), and a zero-dependency reference agent in [tools/example-agent/](tools/example-agent/README.md) ([docs/protocol.md](docs/protocol.md), [docs/agent-guide.md](docs/agent-guide.md)).
 
@@ -38,7 +39,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 
 > QB64-PE BASIC only. No C, no libraries, no DECLARE LIBRARY, no borrowed code.
 
-- **Product:** `.bas` source only (`QBARRAGE.BAS`, `PROOF.BAS`, `NETPLAY.BAS`). No `DECLARE LIBRARY`, no inline C, no external DLLs or shared objects, no third-party BASIC code.
+- **Product:** `.bas` source only (`STARTER.BAS`, `QBARRAGE.BAS`, `PROOF.BAS`, `NETPLAY.BAS`). No `DECLARE LIBRARY`, no inline C, no external DLLs or shared objects, no third-party BASIC code.
 - **Compiler backend:** QB64-PE translates BASIC to C++ and builds it with the GNU C++ compiler ([QB64-PE README](https://github.com/QB64-Phoenix-Edition/QB64pe)). The source is pure BASIC; the C++ step is the compiler's business. The QB64-PE runtime is MIT-licensed, and binaries ship with its `licenses/` folder ([licenses](https://github.com/QB64-Phoenix-Edition/QB64pe/tree/main/licenses)).
 - **Tooling, labeled as tooling:** `build.sh` / `build.ps1` (compiler driver), `AUDIT.BAS` (language-rule auditor), and `tools/typeset/` (magazine listing typesetter). `PROOF.BAS` is product, not tooling: it is part of the magazine.
 - **Network:** only in `NETPLAY.BAS`, only for the game, and only when a player chooses to host or join. No telemetry, no lobby, no update checks, no outbound traffic except the connection the player asks for.
@@ -49,6 +50,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 
 ```sh
 ./build.sh                             # compile all programs, audit, test, typeset
+./build/starter                        # the two-page first listing
 ./build/qbarrage                       # offline hot-seat or versus the computer
 ./build/proof QBARRAGE.BAS             # print the proof code of every typed line
 ./build/proof --pages QBARRAGE.BAS     # one checkpoint per printed page
