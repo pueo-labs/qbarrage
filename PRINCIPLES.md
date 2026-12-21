@@ -15,5 +15,5 @@
 - A remake, port or "restoration" of any existing game, or use of its title.
 - Online lobbies, matchmaking, accounts, leaderboards or hosted servers.
 - An MCP server or agent-specific endpoint.
-- Encryption in the product; internet play is an informed opt-in.
+- Encryption in the product; internet play is an informed opt-in, and the protected route uses separate, maintained software ([docs/remote-play.md](docs/remote-play.md)).
 - Engines, asset pipelines or libraries. If BASIC cannot draw it, it is not drawn.

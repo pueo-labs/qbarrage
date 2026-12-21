@@ -47,6 +47,9 @@ jobs:
       - name: Run full build, audit, proof, physics, AI, typeset, and TCP suites
         run: bash ./build.sh
 
+      - name: Qualify the protected remote route in throwaway containers
+        run: node test/protected/run.mjs build/netplay
+
       - name: Upload generated magazine listings
         uses: actions/upload-artifact@v7
         with:
