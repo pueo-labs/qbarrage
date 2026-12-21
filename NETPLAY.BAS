@@ -1458,7 +1458,14 @@ SUB PollTty
         ch = CHR$(0)
         GET #ttyH, , ch
         a = ASC(ch)
-        IF a = 0 THEN escSkip = 0: EXIT SUB
+        IF a = 0 THEN
+            ' No key is waiting. The Mac C library remembers an empty read as
+            ' the end of the file for good, so open the terminal afresh.
+            CLOSE #ttyH
+            OPEN "/dev/tty" FOR BINARY AS #ttyH
+            escSkip = 0
+            EXIT SUB
+        END IF
         IF escSkip THEN
             ' Swallow arrow and function key sequences
             IF a <> 91 AND a <> 79 AND a >= 64 AND a <= 126 THEN escSkip = 0
