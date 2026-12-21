@@ -6,8 +6,10 @@ import net from "node:net";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 
+const execFileAsync = promisify(execFile);
 const NETPLAY = process.argv[2];
 if (!NETPLAY) {
   console.error("Usage: node test/test_netplay.mjs <path-to-netplay-binary>");
@@ -483,13 +485,48 @@ async function testExampleAgentVsServerAiAndKeepAlive() {
 }
 
 async function testArenaBench() {
-  const out = execFileSync(NETPLAY, ["--bench", "8", "--t1", "2", "--t2", "3", "--seed", "42424"], {
-    encoding: "utf8",
-  }).trim();
-  if (!out.includes("BENCHMARK COMPLETE") || !out.includes("ROUNDS=8")) {
-    throw new Error(`Arena benchmark failed: ${out}`);
+  const run = async (rounds, t1, t2, seed) => {
+    const { stdout } = await execFileAsync(NETPLAY, ["--bench", rounds, "--t1", t1, "--t2", t2, "--seed", seed].map(String));
+    const pick = (re) => {
+      const m = stdout.match(re);
+      if (!m) throw new Error(`Arena benchmark output lacks ${re}: ${stdout}`);
+      return m.slice(1).map(Number);
+    };
+    pick(/(BENCHMARK COMPLETE)/);
+    const [played, skylines] = pick(/ROUNDS=(\d+)  SKYLINES=(\d+)/);
+    const [a] = pick(/A\(T\d\) WINS=(\d+)/);
+    const [b] = pick(/B\(T\d\) WINS=(\d+)/);
+    const [unfinished] = pick(/UNFINISHED=(\d+)/);
+    const [score, lo, hi] = pick(/A SCORE=([\d.]+)%  95% INTERVAL=([\d.]+)% TO ([\d.]+)%/);
+    const verdict = stdout.match(/VERDICT: (\S+)/)?.[1];
+    if (a + b + unfinished !== played || played !== 2 * skylines) throw new Error(`Rounds do not add up: ${stdout}`);
+    // The interval must be the Wilson interval of the score, one skyline per unit
+    const z = 1.96;
+    const m = (a + unfinished / 2) / played;
+    const d = 1 + (z * z) / skylines;
+    const mid = (m + (z * z) / (2 * skylines)) / d;
+    const half = (z / d) * Math.sqrt((m * (1 - m)) / skylines + (z * z) / (4 * skylines * skylines));
+    const want = [m, Math.max(0, mid - half), Math.min(1, mid + half)].map((v) => v * 100);
+    if ([score, lo, hi].some((v, i) => Math.abs(v - want[i]) > 0.0501)) throw new Error(`Interval is not ${want}: ${stdout}`);
+    const expected = want[1] > 50 ? "A" : want[2] < 50 ? "B" : "too";
+    if (verdict !== expected) throw new Error(`Verdict is not ${expected}: ${stdout}`);
+    return { played, unfinished, verdict, stdout };
+  };
+  const jobs = [];
+  for (const seed of [7, 4242]) for (const t of [[1, 1], [2, 2], [3, 3]]) jobs.push(run(300, ...t, seed));
+  const [small, odd, again, low, high, mirror, ...equal] = await Promise.all([
+    run(2, 2, 3, 42424), run(7, 2, 3, 42424), run(7, 2, 3, 42424), run(300, 1, 2, 7), run(300, 2, 3, 7), run(300, 3, 1, 7), ...jobs,
+  ]);
+  if (small.played !== 2 || odd.played !== 8) throw new Error("An odd round count must complete the last pair");
+  if (odd.stdout !== again.stdout) throw new Error("Same seed, different benchmark");
+  if (low.verdict !== "B" || high.verdict !== "B" || mirror.verdict !== "A") {
+    throw new Error(`Tier order broken:\n${low.stdout}${high.stdout}${mirror.stdout}`);
   }
-  console.log(`[ok] ${out.split(/\r?\n/)[1]}`);
+  // Blocked opponents used to repeat one throw and stall 16% of these rounds
+  const stalled = equal.reduce((n, r) => n + r.unfinished, 0);
+  const played = equal.reduce((n, r) => n + r.played, 0);
+  if (stalled > played * 0.04) throw new Error(`${stalled} of ${played} rounds between equal tiers never ended`);
+  console.log(`[ok] arena benchmark: paired seats, interval, tier order; ${stalled} of ${played} even rounds unfinished`);
 }
 
 async function main() {

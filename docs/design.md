@@ -84,6 +84,8 @@ The computer opponent computes an analytical solution using the wind-optimal ang
 - **2400 BAUD (Rival):** balanced duel, dials in within 2 to 3 throws.
 - **56K (Overclocked):** tight spread and skyline obstacle lofting.
 
+When every arc is blocked, an opponent tries a new angle each turn and digs its way through.
+
 ## Network chapter (`NETPLAY.BAS`)
 
 `NETPLAY.BAS` implements [docs/protocol.md](protocol.md) v1 over plain ASCII TCP with:

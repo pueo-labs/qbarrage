@@ -192,41 +192,95 @@ SUB PrintUsage
 END SUB
 
 SUB RunArenaBench (rounds AS INTEGER, t1 AS INTEGER, t2 AS INTEGER)
+    ' Side A (tier t1) meets side B (tier t2). Every skyline and wind is
+    ' played twice with the rooftops swapped, so neither side can profit from
+    ' the better rooftop or from throwing first. See docs/math.md 1.9.
     IF t1 < 1 THEN t1 = 1
     IF t1 > 3 THEN t1 = 3
     IF t2 < 1 THEN t2 = 1
     IF t2 > 3 THEN t2 = 3
+    DIM saved(0 TO SCRW - 1, 0 TO SCRH - 1) AS _BYTE
+    DIM pair AS INTEGER, pairs AS INTEGER, leg AS INTEGER, won AS INTEGER
+    DIM winA AS LONG, winB AS LONG, unfinished AS LONG, totalTurns AS LONG
+    DIM x AS INTEGER, y AS INTEGER
+    DIM score AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE
+    pairs = (rounds + 1) \ 2
     SeedPrng matchSeed
-    DIM r AS INTEGER, w1 AS INTEGER, w2 AS INTEGER, totalTurns AS LONG
-    DIM curSeat AS INTEGER, turnIdx AS INTEGER, s1Turn AS INTEGER, s2Turn AS INTEGER
-    DIM ang AS INTEGER, pwr AS INTEGER, ix AS INTEGER, iy AS INTEGER
-    DIM whatS AS STRING, hitP AS INTEGER
-    FOR r = 1 TO rounds
+    FOR pair = 1 TO pairs
         BuildSkyline
         wind = RandRange%(-MAXWIND, MAXWIND)
-        curSeat = ((r - 1) MOD 2) + 1
-        s1Turn = 0: s2Turn = 0
-        FOR turnIdx = 1 TO 30
-            totalTurns = totalTurns + 1
-            IF curSeat = 1 THEN
-                ComputeAiForSeat 1, t1, s1Turn, ang, pwr
-                s1Turn = s1Turn + 1
+        FOR x = 0 TO SCRW - 1: FOR y = 0 TO SCRH - 1
+            saved(x, y) = sky(x, y)
+        NEXT y: NEXT x
+        FOR leg = 0 TO 1
+            IF leg THEN
+                FOR x = 0 TO SCRW - 1: FOR y = 0 TO SCRH - 1
+                    sky(x, y) = saved(x, y)
+                NEXT y: NEXT x
+                won = BenchRound%(t2, t1, 2 - pair MOD 2, totalTurns)
+                IF won > 0 THEN won = 3 - won
             ELSE
-                ComputeAiForSeat 2, t2, s2Turn, ang, pwr
-                s2Turn = s2Turn + 1
+                won = BenchRound%(t1, t2, 2 - pair MOD 2, totalTurns)
             END IF
-            SimThrow curSeat, ang, pwr, ix, iy, whatS, hitP
-            IF whatS <> "OFF" THEN CarveCrater ix, iy, CRATER_R
-            IF hitP = 1 THEN w2 = w2 + 1: EXIT FOR
-            IF hitP = 2 THEN w1 = w1 + 1: EXIT FOR
-            curSeat = 3 - curSeat
-        NEXT turnIdx
-    NEXT r
-    PRINT "=== QBARRAGE ARENA BENCHMARK (SEED=" + _TRIM$(STR$(matchSeed)) + ") ==="
-    PRINT "ROUNDS=" + _TRIM$(STR$(rounds)) + "  P1(T" + _TRIM$(STR$(t1)) + ") WINS=" + _TRIM$(STR$(w1)) + "  P2(T" + _TRIM$(STR$(t2)) + ") WINS=" + _TRIM$(STR$(w2))
-    PRINT "AVG TURNS/ROUND=" + _TRIM$(STR$(INT((totalTurns * 10) / rounds) / 10))
+            IF won = 1 THEN winA = winA + 1
+            IF won = 2 THEN winB = winB + 1
+            IF won = 0 THEN unfinished = unfinished + 1
+        NEXT leg
+    NEXT pair
+    score = (winA + 0.5# * unfinished) / (2 * pairs)
+    ScoreInterval score, pairs, lo, hi
+    PRINT "=== QBARRAGE ARENA BENCHMARK (SEED=" + NumS$(matchSeed) + ") ==="
+    PRINT "ROUNDS=" + NumS$(2 * pairs) + "  SKYLINES=" + NumS$(pairs) + "  (each played twice, rooftops swapped)"
+    PRINT "A(T" + NumS$(t1) + ") WINS=" + NumS$(winA) + "  B(T" + NumS$(t2) + ") WINS=" + NumS$(winB) + "  UNFINISHED=" + NumS$(unfinished)
+    PRINT "A SCORE=" + Pct$(score) + "  95% INTERVAL=" + Pct$(lo) + " TO " + Pct$(hi)
+    IF lo > 0.5# THEN
+        PRINT "VERDICT: A is stronger"
+    ELSEIF hi < 0.5# THEN
+        PRINT "VERDICT: B is stronger"
+    ELSE
+        PRINT "VERDICT: too close to call, try more rounds"
+    END IF
+    totalTurns = (totalTurns * 10) \ (2 * pairs)
+    PRINT "AVG TURNS/ROUND=" + NumS$(totalTurns \ 10) + "." + NumS$(totalTurns MOD 10)
     PRINT "BENCHMARK COMPLETE"
 END SUB
+
+FUNCTION BenchRound% (tierL AS INTEGER, tierR AS INTEGER, first AS INTEGER, totalTurns AS LONG)
+    ' One round without sockets: the winning rooftop, or 0 after 30 throws.
+    DIM turnIdx AS INTEGER, seat AS INTEGER, tier AS INTEGER, thrown(1 TO 2) AS INTEGER
+    DIM ang AS INTEGER, pwr AS INTEGER, ix AS INTEGER, iy AS INTEGER
+    DIM whatS AS STRING, hitP AS INTEGER
+    seat = first
+    FOR turnIdx = 1 TO 30
+        totalTurns = totalTurns + 1
+        IF seat = 1 THEN tier = tierL ELSE tier = tierR
+        ComputeAiForSeat seat, tier, thrown(seat), ang, pwr
+        thrown(seat) = thrown(seat) + 1
+        SimThrow seat, ang, pwr, ix, iy, whatS, hitP
+        IF whatS <> "OFF" THEN CarveCrater ix, iy, CRATER_R
+        IF hitP > 0 THEN BenchRound% = 3 - hitP: EXIT FUNCTION
+        seat = 3 - seat
+    NEXT turnIdx
+    BenchRound% = 0
+END FUNCTION
+
+SUB ScoreInterval (m AS DOUBLE, n AS INTEGER, lo AS DOUBLE, hi AS DOUBLE)
+    ' Wilson 95% interval, with one skyline (two rounds) as the unit.
+    CONST Z = 1.96#
+    DIM d AS DOUBLE, c AS DOUBLE, h AS DOUBLE
+    d = 1.0# + Z * Z / n
+    c = (m + Z * Z / (2.0# * n)) / d
+    h = Z * SQR(m * (1.0# - m) / n + Z * Z / (4.0# * n * n)) / d
+    lo = c - h: hi = c + h
+    IF lo < 0.0# THEN lo = 0.0#
+    IF hi > 1.0# THEN hi = 1.0#
+END SUB
+
+FUNCTION Pct$ (v AS DOUBLE)
+    DIM tenths AS LONG
+    tenths = INT(v * 1000.0# + 0.5#)
+    Pct$ = NumS$(tenths \ 10) + "." + NumS$(tenths MOD 10) + "%"
+END FUNCTION
 
 SUB AppendLog (lineText AS STRING)
     IF LEN(logPath) = 0 THEN EXIT SUB
@@ -501,7 +555,7 @@ SUB ComputeAiForSeat (seat AS INTEGER, tier AS INTEGER, turnNo AS INTEGER, outA 
     xt = pX(opp): yt = pY(opp) + 8.0#
 
     DIM optA AS DOUBLE, bestA AS DOUBLE, bestP AS DOUBLE
-    DIM tryA AS DOUBLE, tryP AS DOUBLE, aOff AS INTEGER
+    DIM tryA AS DOUBLE, tryP AS DOUBLE, aOff AS INTEGER, found AS INTEGER
     IF wind = 0 THEN
         optA = 45.0#
     ELSE
@@ -516,11 +570,20 @@ SUB ComputeAiForSeat (seat AS INTEGER, tier AS INTEGER, turnNo AS INTEGER, outA 
             tryP = SolvePower#(x0, y0, xt, yt, s, wind, tryA)
             IF tryP >= 10.0# AND tryP <= 100.0# THEN
                 IF tier = 1 OR ArcClearsSky%(x0, y0, s, wind, tryA, tryP, xt) THEN
-                    bestA = tryA: bestP = tryP: EXIT FOR
+                    bestA = tryA: bestP = tryP: found = -1: EXIT FOR
                 END IF
             END IF
         END IF
     NEXT aOff
+    IF NOT found THEN
+        ' No clear arc: a new angle each turn digs through or finds a way over
+        FOR aOff = 1 TO 12
+            bestA = RandRange%(30, 82)
+            bestP = SolvePower#(x0, y0, xt, yt, s, wind, bestA)
+            IF bestP >= 10.0# AND bestP <= 100.0# THEN EXIT FOR
+            bestP = 100.0#
+        NEXT aOff
+    END IF
 
     DIM eA0 AS DOUBLE, eP0 AS DOUBLE, dec AS DOUBLE, sc AS DOUBLE
     IF tier = 1 THEN

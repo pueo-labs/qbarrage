@@ -849,10 +849,13 @@ SUB ComputeAiShot (outA AS INTEGER, outP AS INTEGER)
         END IF
     NEXT aOff
     IF NOT found THEN
-        tryP = SolvePower#(x0, y0, xt, yt, -1.0#, wind, 60.0#)
-        IF tryP >= 10.0# AND tryP <= 100.0# THEN
-            bestA = 60.0#: bestP = tryP
-        END IF
+        ' No clear arc: a new angle each turn digs a way through
+        FOR aOff = 1 TO 12
+            bestA = RandRange%(30, 82)
+            bestP = SolvePower#(x0, y0, xt, yt, -1.0#, wind, bestA)
+            IF bestP >= 10.0# AND bestP <= 100.0# THEN EXIT FOR
+            bestP = 100.0#
+        NEXT aOff
     END IF
 
     DIM eA0 AS DOUBLE, eP0 AS DOUBLE, dec AS DOUBLE, sc AS DOUBLE

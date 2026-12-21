@@ -114,6 +114,8 @@ with tier parameters:
 | 2 | `2400 BAUD` | 6.0 | 8.0 | 0.65 | yes |
 | 3 | `56K` | 2.5 | 3.5 | 0.50 | yes |
 
+If no angle in the search has a clear arc, an opponent draws a new angle from 30 to 82 degrees each turn and solves the power for it (or uses full power if there is no solution). Its craters then land in different places and dig a way through. A fixed fallback throw does not work here: the aim error shrinks each turn, so the opponent repeats the same blocked throw.
+
 ### 1.8 Deterministic PRNG for match seeds **[design]**
 
 To guarantee identical skylines, windows, and wind sequences across Windows, Linux, and macOS (independent of runtime `RND`), qbarrage uses a 32-bit LCG evaluated in 64-bit integer arithmetic (`_INTEGER64`):
@@ -122,6 +124,19 @@ To guarantee identical skylines, windows, and wind sequences across Windows, Lin
     next15      = floor(state_{k+1} / 65536) mod 32768
 
 Using the upper 15 bits avoids the low-bit periodicity of power-of-two LCGs. An initial seed `seed > 0` initializes `state_0 = seed mod 2^32`.
+
+### 1.9 Arena benchmark: paired rounds and the interval
+
+`netplay --bench` plays every skyline and wind twice with the rooftops swapped. The same rooftop throws first both times, so each side has the first throw once. The two rounds share their skyline and are not independent, so the unit of evidence is the skyline, not the round.
+
+A win counts 1 and an unfinished round 1/2. For `n` skylines and an average score `m`, the printed range is the Wilson interval with `z = 1.96`:
+
+```
+center = (m + z^2 / (2n)) / (1 + z^2 / n)
+half   = z * sqrt(m (1 - m) / n + z^2 / (4 n^2)) / (1 + z^2 / n)
+```
+
+A score between 0 and 1 with mean `m` has variance at most `m (1 - m)`, so this range is usually wider than it has to be. That is deliberate. In a simulation of 4,000 benchmarks for each of 16 cases (four score patterns, 5 to 250 skylines) it held the true score at least 93% of the time. The simpler `m +- z s / sqrt(n)` fell to 22% for a lopsided pairing with 5 skylines, because five equal results look like certainty. The verdict line names a side only when the whole range is on one side of 50%.
 
 ## Part 2: proof codes for the type-in listing
 
