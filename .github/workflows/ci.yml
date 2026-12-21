@@ -8,9 +8,17 @@ on:
 permissions:
   contents: read
 
+env:
+  QB64PE_VERSION: "4.8.1"
+  QB64PE_URL: https://github.com/QB64-Phoenix-Edition/QB64pe/releases/download/v4.8.1
+  QB64PE_SHA256_LNX: 3eb18b3f54a3ba809df61c4060a9930744ec534b672dcce2e66befd1019b9e6a
+  QB64PE_SHA256_OSX: d96922e5b096ec77fe2125fdfa39e92348e251acf4b4092edc56df3623e1857c
+  QB64PE_SHA256_WIN: c2b93ab0c9418fca22249e93dc5e95e531eda09ca0a56a7e9aa9e2568b413069
+
 jobs:
   verify-linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -20,15 +28,16 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install QB64-PE v4.7.0-GLFW build prerequisites
+      - name: Install QB64-PE build prerequisites
         run: |
           sudo apt-get update
           sudo apt-get install -y g++ make libgl1-mesa-dev libglu1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libasound2-dev libpng-dev libcurl4-openssl-dev zlib1g-dev
 
-      - name: Unpack and build QB64-PE v4.7.0-GLFW in user space
+      - name: Unpack and build QB64-PE in user space
         run: |
           mkdir -p "$HOME/tools"
-          curl -fSL "https://github.com/QB64-Phoenix-Edition/QB64pe/releases/download/v4.7.0-GLFW/qb64pe_lnx-x64-4.7.0-GLFW.tar.gz" -o "$HOME/tools/qb64pe.tar.gz"
+          curl -fSL "$QB64PE_URL/qb64pe_lnx-x64-$QB64PE_VERSION.tar.gz" -o "$HOME/tools/qb64pe.tar.gz"
+          echo "$QB64PE_SHA256_LNX  $HOME/tools/qb64pe.tar.gz" | sha256sum -c
           tar -xzf "$HOME/tools/qb64pe.tar.gz" -C "$HOME/tools"
           if [ ! -x "$HOME/tools/qb64pe/qb64pe" ]; then
             make -C "$HOME/tools/qb64pe" -j"$(nproc)" OS=lnx BUILD_QB64=y EXE=./qb64pe
@@ -44,8 +53,9 @@ jobs:
           name: qbarrage-magazine-listings
           path: listing/
 
-  verify-windows:
-    runs-on: windows-latest
+  verify-macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -55,12 +65,39 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Unpack QB64-PE v4.7.0-GLFW in user space
+      - name: Unpack and build QB64-PE in user space
+        run: |
+          mkdir -p "$HOME/tools"
+          curl -fSL "$QB64PE_URL/qb64pe_osx-$QB64PE_VERSION.tar.gz" -o "$HOME/tools/qb64pe.tar.gz"
+          echo "$QB64PE_SHA256_OSX  $HOME/tools/qb64pe.tar.gz" | shasum -a 256 -c
+          tar -xzf "$HOME/tools/qb64pe.tar.gz" -C "$HOME/tools"
+          make -C "$HOME/tools/qb64pe" -j"$(sysctl -n hw.ncpu)" OS=osx BUILD_QB64=y
+          test -x "$HOME/tools/qb64pe/qb64pe"
+          echo "$HOME/tools/qb64pe" >> "$GITHUB_PATH"
+
+      - name: Run full build, audit, proof, physics, AI, typeset, and TCP suites
+        run: bash ./build.sh
+
+  verify-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Unpack QB64-PE in user space
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\tools" | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/QB64-Phoenix-Edition/QB64pe/releases/download/v4.7.0-GLFW/qb64pe_win-x64-4.7.0-GLFW.7z" -OutFile "$env:USERPROFILE\tools\qb64pe.7z"
-          7z x "$env:USERPROFILE\tools\qb64pe.7z" -o"$env:USERPROFILE\tools" -y | Out-Null
+          $archive = "$env:USERPROFILE\tools\qb64pe.7z"
+          Invoke-WebRequest -Uri "$env:QB64PE_URL/qb64pe_win-x64-$env:QB64PE_VERSION.7z" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:QB64PE_SHA256_WIN) { throw "QB64-PE archive digest mismatch" }
+          7z x $archive -o"$env:USERPROFILE\tools" -y | Out-Null
           "$env:USERPROFILE\tools\qb64pe" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Run full build, audit, proof, physics, AI, typeset, and TCP suites

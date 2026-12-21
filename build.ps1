@@ -18,68 +18,85 @@ if (-not $Qb64pe) {
 
 New-Item -ItemType Directory -Force -Path "$RootDir\build" | Out-Null
 
-function Invoke-CompileBas {
-    param([string]$Src, [string]$Out)
-    Write-Host "[build] $Src -> $Out"
-    & $Qb64pe -x -w "$RootDir\$Src" -o "$RootDir\$Out"
-    if ($LASTEXITCODE -ne 0) { throw "Compile failed for $Src (exit $LASTEXITCODE)" }
+# The compiler keeps each scratch object (internal/temp*/qbx.o) between runs
+# and lets make compare timestamps, so back-to-back compiles can link the
+# previous program (QB64-Phoenix-Edition/QB64pe issue 848). Dropping the
+# objects before every batch forces a real compile.
+$Qb64pe = (Resolve-Path (Get-Command $Qb64pe).Source).Path
+$Qb64peDir = Split-Path -Parent $Qb64pe
+$Jobs = if ($env:JOBS) { [int]$env:JOBS } else { 4 }
+
+# Compiles source/output pairs, at most $Jobs at a time. The compiler takes an
+# exclusive lock on a scratch folder per process, so a batch is safe.
+function Invoke-CompileAll {
+    param([string[][]]$Pairs)
+    for ($i = 0; $i -lt $Pairs.Count; $i += $Jobs) {
+        Remove-Item "$Qb64peDir\internal\temp*\qbx.o" -Force -ErrorAction SilentlyContinue
+        $last = [Math]::Min($i + $Jobs, $Pairs.Count) - 1
+        $running = foreach ($pair in $Pairs[$i..$last]) {
+            $src, $out = $pair
+            Write-Host "[build] $src -> $out"
+            Remove-Item "$RootDir\$out" -Force -ErrorAction SilentlyContinue
+            $proc = Start-Process -FilePath $Qb64pe -PassThru -NoNewWindow `
+                -ArgumentList "-x -w `"$RootDir\$src`" -o `"$RootDir\$out`"" `
+                -RedirectStandardOutput "$RootDir\$out.log" -RedirectStandardError "$RootDir\$out.err.log"
+            $null = $proc.Handle  # keeps ExitCode readable after exit
+            [pscustomobject]@{ Proc = $proc; Out = $out }
+        }
+        foreach ($job in $running) {
+            $job.Proc.WaitForExit()
+            if ($job.Proc.ExitCode -ne 0 -or -not (Test-Path "$RootDir\$($job.Out)")) {
+                Get-Content "$RootDir\$($job.Out).log", "$RootDir\$($job.Out).err.log" | Write-Host
+                throw "Compile failed for $($job.Out) (exit $($job.Proc.ExitCode))"
+            }
+        }
+    }
 }
 
-Write-Host "=== Wave 1: Language-rule auditor ==="
-Invoke-CompileBas "AUDIT.BAS" "build\audit.exe"
-& "$RootDir\build\audit.exe"
-if ($LASTEXITCODE -ne 0) { throw "AUDIT failed on repository tree" }
+# Runs a check and stops the build if it fails.
+function Invoke-Check {
+    param([string]$Exe, [string[]]$Arguments = @())
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Check failed: $Exe $Arguments (exit $LASTEXITCODE)" }
+}
 
+Write-Host "=== Compile ==="
+Invoke-CompileAll @(
+    @("AUDIT.BAS", "build\audit.exe"),
+    @("PROOF.BAS", "build\proof.exe"),
+    @("QBARRAGE.BAS", "build\qbarrage.exe"),
+    @("NETPLAY.BAS", "build\netplay.exe"),
+    @("test\test_ballistics.bas", "build\test_ballistics.exe"),
+    @("test\test_ai.bas", "build\test_ai.exe")
+)
+
+Write-Host "=== Wave 1: Language-rule auditor ==="
+Invoke-Check "$RootDir\build\audit.exe"
 foreach ($fix in @("bad_declare", "bad_include", "bad_clib", "bad_socket", "bad_width", "bad_nonbas", "bad_http")) {
     & "$RootDir\build\audit.exe" "test/audit_fixtures/$fix" | Out-Null
     if ($LASTEXITCODE -eq 0) { throw "AUDIT unexpectedly passed on $fix" }
     Write-Host "[ok] audit caught planted violation: $fix"
 }
 
-if (Test-Path "$RootDir\PROOF.BAS") {
-    Write-Host "=== Wave 2: Proofreader ==="
-    Invoke-CompileBas "PROOF.BAS" "build\proof.exe"
-    & "$RootDir\build\proof.exe" --selftest
-    if ($LASTEXITCODE -ne 0) { throw "PROOF self-test failed" }
-    & "$RootDir\build\proof.exe" --check "test/proof_fixtures/clean.bas" "test/proof_fixtures/clean.chk"
-    if ($LASTEXITCODE -ne 0) { throw "PROOF clean check failed" }
-    & "$RootDir\build\proof.exe" --check "test/proof_fixtures/reformatted.bas" "test/proof_fixtures/clean.chk"
-    if ($LASTEXITCODE -ne 0) { throw "PROOF reformatted check failed" }
-    foreach ($typo in @("typo_sub", "typo_swap", "typo_drop_char", "typo_drop_line", "typo_swap_lines")) {
-        & "$RootDir\build\proof.exe" --check "test/proof_fixtures/$typo.bas" "test/proof_fixtures/clean.chk" | Out-Null
-        if ($LASTEXITCODE -eq 0) { throw "PROOF missed planted typo: $typo" }
-        Write-Host "[ok] proofreader caught planted typo: $typo"
-    }
+Write-Host "=== Wave 2: Proofreader ==="
+$Proof = "$RootDir\build\proof.exe"
+Invoke-Check $Proof @("--selftest")
+Invoke-Check $Proof @("--check", "test/proof_fixtures/clean.bas", "test/proof_fixtures/clean.chk")
+Invoke-Check $Proof @("--check", "test/proof_fixtures/reformatted.bas", "test/proof_fixtures/clean.chk")
+foreach ($typo in @("typo_sub", "typo_swap", "typo_drop_char", "typo_drop_line", "typo_swap_lines")) {
+    & $Proof --check "test/proof_fixtures/$typo.bas" "test/proof_fixtures/clean.chk" | Out-Null
+    if ($LASTEXITCODE -eq 0) { throw "PROOF missed planted typo: $typo" }
+    Write-Host "[ok] proofreader caught planted typo: $typo"
 }
 
-if (Test-Path "$RootDir\QBARRAGE.BAS") {
-    Write-Host "=== Wave 3: QBARRAGE core + physics and AI tests ==="
-    Invoke-CompileBas "QBARRAGE.BAS" "build\qbarrage.exe"
-    if (Test-Path "$RootDir\test\test_ballistics.bas") {
-        Invoke-CompileBas "test\test_ballistics.bas" "build\test_ballistics.exe"
-        & "$RootDir\build\test_ballistics.exe"
-        if ($LASTEXITCODE -ne 0) { throw "Ballistics tests failed" }
-    }
-    if (Test-Path "$RootDir\test\test_ai.bas") {
-        Invoke-CompileBas "test\test_ai.bas" "build\test_ai.exe"
-        & "$RootDir\build\test_ai.exe"
-        if ($LASTEXITCODE -ne 0) { throw "AI tests failed" }
-    }
-}
+Write-Host "=== Wave 3: Physics and AI tests ==="
+Invoke-Check "$RootDir\build\test_ballistics.exe"
+Invoke-Check "$RootDir\build\test_ai.exe"
 
-if ((Test-Path "$RootDir\tools\typeset\typeset.mjs") -and (Test-Path "$RootDir\QBARRAGE.BAS")) {
-    Write-Host "=== Wave 4: Magazine listing typesetter ==="
-    & node "$RootDir\tools\typeset\typeset.mjs" --verify "$RootDir\build\proof.exe"
-    if ($LASTEXITCODE -ne 0) { throw "Typesetter verification failed" }
-}
+Write-Host "=== Wave 4: Magazine listing typesetter ==="
+Invoke-Check node @("$RootDir\tools\typeset\typeset.mjs", "--verify", $Proof)
 
-if (Test-Path "$RootDir\NETPLAY.BAS") {
-    Write-Host "=== Wave 5: NETPLAY network chapter ==="
-    Invoke-CompileBas "NETPLAY.BAS" "build\netplay.exe"
-    if (Test-Path "$RootDir\test\test_netplay.mjs") {
-        & node "$RootDir\test\test_netplay.mjs" "$RootDir\build\netplay.exe"
-        if ($LASTEXITCODE -ne 0) { throw "NETPLAY protocol tests failed" }
-    }
-}
+Write-Host "=== Wave 5: NETPLAY network chapter ==="
+Invoke-Check node @("$RootDir\test\test_netplay.mjs", "$RootDir\build\netplay.exe")
 
 Write-Host "=== ALL CHECKS PASSED ==="

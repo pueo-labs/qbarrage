@@ -58,9 +58,11 @@ node tools/example-agent/agent.mjs 127.0.0.1 4000  # reference TCP agent
 telnet 127.0.0.1 4000                  # or take the other rooftop from telnet
 ```
 
-On Windows PowerShell, use `.\build.ps1`.
+On Windows PowerShell, use `.\build.ps1`. The full check also needs Node.js 24 or later for the typesetter and the TCP tests; the BASIC programs themselves need only QB64-PE.
 
-Toolchain pin: QB64 Phoenix Edition v4.7.0 (released Sep 26, 2026, [release](https://github.com/QB64-Phoenix-Edition/QB64pe/releases/tag/v4.7.0-GLFW)).
+**macOS:** install Apple's command line tools (`xcode-select --install`), unpack `qb64pe_osx-4.8.1.tar.gz` from the release below, build the compiler once with `make OS=osx BUILD_QB64=y` in its folder (or run its `setup_osx.command`), then run `QB64PE=/path/to/qb64pe/qb64pe ./build.sh`. CI builds and tests every change on macOS, Linux and Windows. The CI runners have no one watching the window or listening, so graphics and sound on macOS are compiled but not checked by eye or ear.
+
+Toolchain pin: QB64 Phoenix Edition v4.8.1 (released Dec 19, 2026, [release](https://github.com/QB64-Phoenix-Edition/QB64pe/releases/tag/v4.8.1)). That release can link the previous program when two compiles run back to back ([upstream issue 848](https://github.com/QB64-Phoenix-Edition/QB64pe/issues/848)); the build scripts delete the compiler's cached object first. If you compile by hand, delete `internal/temp/qbx.o` in the QB64-PE folder between programs.
 
 ## Docs
 

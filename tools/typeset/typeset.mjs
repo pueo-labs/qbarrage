@@ -210,7 +210,7 @@ function buildHtmlMagazine(progs) {
 <body>
   <header>
     <h1>Q B A R R A G E</h1>
-    <p class="lead">ISSUE #01 :: TYPE-IN MAGAZINE EDITION FOR QB64 PHOENIX EDITION (v4.7.0-GLFW)</p>
+    <p class="lead">ISSUE #01 :: TYPE-IN MAGAZINE EDITION FOR QB64 PHOENIX EDITION (v4.8.1)</p>
     <p>Two rival sysops. Two rooftops. One night skyline, and a crate of dead floppies.</p>
     <pre class="banner">          |                          *                          |
      [1]  |        .  .  .       (o)                            |  [2]

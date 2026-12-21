@@ -17,15 +17,50 @@ fi
 
 mkdir -p "$ROOT_DIR/build"
 
-compile_bas() {
-    local src="$1"
-    local out="$2"
-    echo "[build] $src -> $out"
-    "$QB64PE" -x -w "$ROOT_DIR/$src" -o "$ROOT_DIR/$out"
+# The compiler keeps each scratch object (internal/temp*/qbx.o) between runs
+# and lets make compare timestamps. Apple's make compares whole seconds, so
+# back-to-back compiles can link the previous program
+# (QB64-Phoenix-Edition/QB64pe issue 848). Dropping the objects before every
+# batch forces a real compile on every platform.
+QB64PE_DIR="$(cd "$(dirname "$(command -v "$QB64PE")")" && pwd)"
+JOBS="${JOBS:-4}"
+
+# Compiles "source output" pairs, at most $JOBS at a time. The compiler takes
+# an exclusive lock on a scratch folder per process, so a batch is safe.
+compile_all() {
+    local pids outs pair src out i failed=0
+    while [ "$#" -gt 0 ]; do
+        rm -f "$QB64PE_DIR"/internal/temp*/qbx.o
+        pids=(); outs=()
+        while [ "$#" -gt 0 ] && [ "${#pids[@]}" -lt "$JOBS" ]; do
+            pair="$1"; shift
+            src="${pair% *}"; out="${pair#* }"
+            echo "[build] $src -> $out"
+            rm -f "$ROOT_DIR/$out"
+            "$QB64PE" -x -w "$ROOT_DIR/$src" -o "$ROOT_DIR/$out" >"$ROOT_DIR/$out.log" 2>&1 &
+            pids+=("$!"); outs+=("$out")
+        done
+        for i in "${!pids[@]}"; do
+            if ! wait "${pids[$i]}" || [ ! -x "$ROOT_DIR/${outs[$i]}" ]; then
+                echo "ERROR: compile failed for ${outs[$i]}" >&2
+                cat "$ROOT_DIR/${outs[$i]}.log" >&2
+                failed=1
+            fi
+        done
+    done
+    [ "$failed" -eq 0 ]
 }
 
+echo "=== Compile ==="
+compile_all \
+    "AUDIT.BAS build/audit" \
+    "PROOF.BAS build/proof" \
+    "QBARRAGE.BAS build/qbarrage" \
+    "NETPLAY.BAS build/netplay" \
+    "test/test_ballistics.bas build/test_ballistics" \
+    "test/test_ai.bas build/test_ai"
+
 echo "=== Wave 1: Language-rule auditor ==="
-compile_bas "AUDIT.BAS" "build/audit"
 "$ROOT_DIR/build/audit"
 
 for fix in bad_declare bad_include bad_clib bad_socket bad_width bad_nonbas bad_http; do
@@ -36,45 +71,26 @@ for fix in bad_declare bad_include bad_clib bad_socket bad_width bad_nonbas bad_
     echo "[ok] audit caught planted violation: $fix"
 done
 
-if [ -f "$ROOT_DIR/PROOF.BAS" ]; then
-    echo "=== Wave 2: Proofreader ==="
-    compile_bas "PROOF.BAS" "build/proof"
-    "$ROOT_DIR/build/proof" --selftest
-    "$ROOT_DIR/build/proof" --check "test/proof_fixtures/clean.bas" "test/proof_fixtures/clean.chk"
-    "$ROOT_DIR/build/proof" --check "test/proof_fixtures/reformatted.bas" "test/proof_fixtures/clean.chk"
-    for typo in typo_sub typo_swap typo_drop_char typo_drop_line typo_swap_lines; do
-        if "$ROOT_DIR/build/proof" --check "test/proof_fixtures/$typo.bas" "test/proof_fixtures/clean.chk" >/dev/null 2>&1; then
-            echo "ERROR: proofreader missed planted typo: $typo" >&2
-            exit 1
-        fi
-        echo "[ok] proofreader caught planted typo: $typo"
-    done
-fi
-
-if [ -f "$ROOT_DIR/QBARRAGE.BAS" ]; then
-    echo "=== Wave 3: QBARRAGE core + physics and AI tests ==="
-    compile_bas "QBARRAGE.BAS" "build/qbarrage"
-    if [ -f "$ROOT_DIR/test/test_ballistics.bas" ]; then
-        compile_bas "test/test_ballistics.bas" "build/test_ballistics"
-        "$ROOT_DIR/build/test_ballistics"
+echo "=== Wave 2: Proofreader ==="
+"$ROOT_DIR/build/proof" --selftest
+"$ROOT_DIR/build/proof" --check "test/proof_fixtures/clean.bas" "test/proof_fixtures/clean.chk"
+"$ROOT_DIR/build/proof" --check "test/proof_fixtures/reformatted.bas" "test/proof_fixtures/clean.chk"
+for typo in typo_sub typo_swap typo_drop_char typo_drop_line typo_swap_lines; do
+    if "$ROOT_DIR/build/proof" --check "test/proof_fixtures/$typo.bas" "test/proof_fixtures/clean.chk" >/dev/null 2>&1; then
+        echo "ERROR: proofreader missed planted typo: $typo" >&2
+        exit 1
     fi
-    if [ -f "$ROOT_DIR/test/test_ai.bas" ]; then
-        compile_bas "test/test_ai.bas" "build/test_ai"
-        "$ROOT_DIR/build/test_ai"
-    fi
-fi
+    echo "[ok] proofreader caught planted typo: $typo"
+done
 
-if [ -f "$ROOT_DIR/tools/typeset/typeset.mjs" ] && [ -f "$ROOT_DIR/QBARRAGE.BAS" ]; then
-    echo "=== Wave 4: Magazine listing typesetter ==="
-    node "$ROOT_DIR/tools/typeset/typeset.mjs" --verify "$ROOT_DIR/build/proof"
-fi
+echo "=== Wave 3: Physics and AI tests ==="
+"$ROOT_DIR/build/test_ballistics"
+"$ROOT_DIR/build/test_ai"
 
-if [ -f "$ROOT_DIR/NETPLAY.BAS" ]; then
-    echo "=== Wave 5: NETPLAY network chapter ==="
-    compile_bas "NETPLAY.BAS" "build/netplay"
-    if [ -f "$ROOT_DIR/test/test_netplay.mjs" ]; then
-        node "$ROOT_DIR/test/test_netplay.mjs" "$ROOT_DIR/build/netplay"
-    fi
-fi
+echo "=== Wave 4: Magazine listing typesetter ==="
+node "$ROOT_DIR/tools/typeset/typeset.mjs" --verify "$ROOT_DIR/build/proof"
+
+echo "=== Wave 5: NETPLAY network chapter ==="
+node "$ROOT_DIR/test/test_netplay.mjs" "$ROOT_DIR/build/netplay"
 
 echo "=== ALL CHECKS PASSED ==="
