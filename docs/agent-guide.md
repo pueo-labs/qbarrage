@@ -18,6 +18,7 @@ telnet 127.0.0.1 4000
 
 Useful interactive commands once connected:
 
+- `PLAY` takes a seat at once, `WATCH` only looks. Typing nothing for 3 seconds also takes a seat.
 - `NAME MyHandle` sets your rooftop callsign.
 - `MAP` renders a live 64x16 ASCII skyline with player markers (`1`, `2`) and craters.
 - `STATUS` prints round number, active turn, wind, score, and remaining turn clock.
@@ -47,7 +48,7 @@ For colorized phosphor terminal play with live parabolic trajectory arcs (`.` an
    ```sh
    ./build/netplay --watch 127.0.0.1:4000 --ansi
    ```
-4. **Loopback TCP AI benchmark (`--bench`):**
+4. **AI benchmark (`--bench`, no sockets):**
    ```sh
    ./build/netplay --bench 20 --t1 2 --t2 3 --seed 42424
    ```
@@ -57,8 +58,8 @@ For colorized phosphor terminal play with live parabolic trajectory arcs (`.` an
 Any language that can open a TCP socket and read newline-delimited ASCII lines can play qbarrage:
 
 1. Connect to `127.0.0.1:4000` and read until `\n`.
-2. Record your `SEAT n` (`1` = left, `s = +1`; `2` = right, `s = -1`).
-3. Populate a `640 x 400` boolean grid from `SKY x w h` lines (ground is `y = 0`, sky is `y = 399`) and update it on every `CRATER x y r` by clearing `(ix - x)^2 + (iy - y)^2 <= r^2`.
+2. Send `PLAY` or `NAME <name>` to take a seat without waiting, then record your `SEAT n` (`1` = left, `s = +1`; `2` = right, `s = -1`).
+3. Populate a `640 x 400` boolean grid from `SKY x w h` lines (ground is `y = 0`, sky is `y = 399`) and update it on every `CRATER x y r` by clearing `(ix - x)^2 + (iy - y)^2 <= r^2`. Clear the whole grid on `SEED`.
 4. Read `POS 1 x y`, `POS 2 x y`, and `WIND a`.
 5. When `TURN <your_seat>` arrives, solve for `(angle, power)` using [docs/math.md](math.md) Section 1.7 and send `FIRE <angle> <power>\n`.
 6. Ignore `INFO` lines (reserved for human-readable `HELP`, `MAP`, and `STATUS` output).

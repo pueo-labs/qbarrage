@@ -86,5 +86,6 @@ node "$ROOT_DIR/test/test_proof.mjs" "$ROOT_DIR/build/proof"
 
 echo "=== Wave 5: NETPLAY network chapter ==="
 node "$ROOT_DIR/test/test_netplay.mjs" "$ROOT_DIR/build/netplay"
+node "$ROOT_DIR/test/test_client.mjs" "$ROOT_DIR/build/netplay"
 
 echo "=== ALL CHECKS PASSED ==="

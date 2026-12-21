@@ -10,10 +10,10 @@ The server is authoritative: it alone simulates throws and reports results. Clie
 
 | line | meaning |
 |---|---|
-| `HELLO qbarrage 1` | Greeting with protocol version |
+| `HELLO qbarrage 1` | Greeting with protocol version. An `INFO` line then says how to pick a role |
 | `SEAT n` | You are player n (1 = left, 2 = right) |
 | `SKY x w h` | One building: left edge x, width w, height h (pixels, ground at y = 0), one line per building |
-| `SKYEND` | End of the skyline |
+| `SKYEND` | End of the skyline. `CRATER` lines before it are damage already done this round |
 | `POS n x y` | Player n stands at x, y |
 | `WIND a` | Wind acceleration for this round, integer px/s^2, positive pushes right |
 | `TURN n` | Player n to throw |
@@ -21,7 +21,8 @@ The server is authoritative: it alone simulates throws and reports results. Clie
 | `IMPACT x y what` | Where it landed; `what` is `SKY`, `PLAYER n` or `OFF` |
 | `CRATER x y r` | Remove the skyline disc of radius r at x, y |
 | `SCORE a b` | Round scores |
-| `SEED n` | Match PRNG seed (informational, sent before `SKY`) |
+| `SEED n` | Match PRNG seed. Starts a state snapshot: forget the old terrain |
+| `ROUND n` | Round number of this snapshot |
 | `SPEC` | Sent instead of `SEAT n` when connected as a read-only spectator |
 | `SAY n text` | Chat from player n |
 | `INFO text` | Informational human-readable line (e.g. `HELP`, `MAP`); agents may ignore |
@@ -29,12 +30,37 @@ The server is authoritative: it alone simulates throws and reports results. Clie
 | `ERR text` | Your last line was rejected, with a reason |
 | `BYE text` | Connection closing |
 
-A client that tracks `SKY` and `CRATER` lines has the exact terrain the server uses.
+A client that tracks `SKY` and `CRATER` lines has the exact terrain the server uses. Agents should ignore record names they do not know, so the server can add records without a new protocol version.
+
+## Joining: player or spectator
+
+A new connection holds no seat. It becomes a player or a spectator once:
+
+- `PLAY`, `NAME`, `FIRE` or `SAY` takes the next free seat at once and gets `SEAT n`.
+- `WATCH` becomes a spectator at once and gets `SPEC`.
+- `HELP`, `PING`, `STATUS` and `MAP` do not decide anything.
+- With no decision after 3 seconds the server treats the connection as a player, so plain telnet works without typing anything first. `--seat-wait` sets the time (0 to 60 seconds).
+- If both seats are taken, a would-be player becomes a spectator.
+
+Only seated players start a round, and only a seated player leaving ends the match. The server has 8 connection slots and keeps one for each seat, so at most 6 spectators fit (7 with `--vs-ai`); the next one gets `BYE spectator seats are full`.
+
+## State snapshot
+
+At the start of a round, and when a spectator joins during one, the server sends one snapshot in this order, with no other records in between:
+
+    SEED, ROUND, SKY (one or more), CRATER (zero or more), SKYEND, POS 1, POS 2, WIND, SCORE, TURN
+
+Everything after `TURN` is live. A throw is reported as `SHOT`, `IMPACT`, then `CRATER` with the same x and y unless the impact was `OFF`.
+
+**The snapshot is bounded [derived].** Every crater center is a pixel that was still solid, so it lies more than r = 12 px from every earlier center. Discs of radius 6 around the centers therefore do not overlap. They fit in a (640 + 12) by (225 + 12) box, and equal discs inside a convex region cover at most pi / sqrt(12) of it, which allows at most 1,239 craters. The server reserves 1,300.
+
+A receiver that stops reading is dropped, not waited for: when a socket's send buffer is full the QB64-PE runtime marks the connection closed, so a stalled spectator cannot hold up the match.
 
 ## Client to server
 
 | line | meaning |
 |---|---|
+| `PLAY` | Take a seat now |
 | `NAME text` | Display name, up to 16 printable characters |
 | `FIRE angle power` | Integers: angle 0 to 90 degrees toward the opponent, power 1 to 100 |
 | `SAY text` | Chat, up to 80 printable characters |
@@ -42,7 +68,7 @@ A client that tracks `SKY` and `CRATER` lines has the exact terrain the server u
 | `MAP` | Request a live ASCII skyline view (replied via `INFO` lines) |
 | `STATUS` | Request round, active turn, wind, score, and remaining turn clock (`INFO`) |
 | `PING` | Keepalive check (server replies `PONG`) |
-| `WATCH` | Switch to read-only spectator mode before seating (if seats are open) |
+| `WATCH` | Become a read-only spectator, at any time before taking a seat or before the round starts |
 | `QUIT` | Leave; the server replies `BYE` and closes |
 
 ## Rules
@@ -51,3 +77,20 @@ A client that tracks `SKY` and `CRATER` lines has the exact terrain the server u
 - A player who does not fire within 60 seconds of `TURN` forfeits the turn.
 - Default host policy is loopback-only (see the README): peers whose address is not `127.0.0.1` or `::1` are closed before `HELLO`. `--lan` allows RFC1918 private addresses plus loopback; `--internet` accepts any peer and prints an explicit cleartext warning.
 - Spectators receive all game-state broadcasts (`SKY`, `POS`, `WIND`, `TURN`, `SHOT`, `IMPACT`, `CRATER`, `SCORE`, `SAY`, `BYE`) and may send `MAP`, `HELP`, `PING`, or `QUIT`, but `FIRE` and `SAY` return `ERR`.
+
+## The terminal client
+
+`netplay --join` and `--watch` keep reading the network while the player types. The unsent line is redrawn under whatever arrives.
+
+| client state | leaves on |
+|---|---|
+| waiting for a match | snapshot ends with `TURN` |
+| their throw | `TURN` with our seat number |
+| your throw | a complete, legal throw is sent |
+| sent, waiting | `SHOT` (accepted) or `ERR` (back to your throw) |
+
+`MAP`, `STATUS`, `SAY` and rejected input never use up the turn. An illegal or early throw is not sent; an early one stays in the edit line.
+
+Every record is checked for its fields, ranges and place in the sequence before it changes the terrain, the turn or the screen. A throw is drawn only once its `SHOT`, `IMPACT` and `CRATER` all agree. Anything malformed, unknown or longer than 120 bytes ends the session with `PROTOCOL ERROR` and exit code 3. Remote text is shown with every non-printable byte replaced by `?`, so a server cannot send terminal control codes to the screen.
+
+Input options: `--input file` reads commands appended to a file (for scripts), and `--line-input` waits for a full line only on your throw. On Linux and macOS the client switches the terminal to unbuffered input with `stty` and restores it on exit. On Windows it reads key positions as a US keyboard; with another layout use `--line-input`.
