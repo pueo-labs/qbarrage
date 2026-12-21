@@ -67,7 +67,8 @@ Invoke-CompileAll @(
     @("QBARRAGE.BAS", "build\qbarrage.exe"),
     @("NETPLAY.BAS", "build\netplay.exe"),
     @("test\test_ballistics.bas", "build\test_ballistics.exe"),
-    @("test\test_ai.bas", "build\test_ai.exe")
+    @("test\test_ai.bas", "build\test_ai.exe"),
+    @("test\test_collision.bas", "build\test_collision.exe")
 )
 
 Write-Host "=== Wave 1: Language-rule auditor ==="
@@ -92,6 +93,7 @@ foreach ($typo in @("typo_sub", "typo_swap", "typo_drop_char", "typo_drop_line",
 Write-Host "=== Wave 3: Physics and AI tests ==="
 Invoke-Check "$RootDir\build\test_ballistics.exe"
 Invoke-Check "$RootDir\build\test_ai.exe"
+Invoke-Check "$RootDir\build\test_collision.exe"
 
 Write-Host "=== Wave 4: Magazine listing typesetter ==="
 Invoke-Check node @("$RootDir\tools\typeset\typeset.mjs", "--verify", $Proof)
