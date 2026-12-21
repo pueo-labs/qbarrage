@@ -44,7 +44,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 - **Tooling, labeled as tooling:** `build.sh` / `build.ps1` (compiler driver), `AUDIT.BAS` (language-rule auditor), and `tools/typeset/` (magazine listing typesetter). `PROOF.BAS` is product, not tooling: it is part of the magazine.
 - **Network:** only in `NETPLAY.BAS`, only for the game, and only when a player chooses to host or join. No telemetry, no lobby, no update checks, no outbound traffic except the connection the player asks for.
 
-**Localhost, honestly.** QB64-PE's `_OPENHOST` takes only a port, and its runtime binds the listening socket to all interfaces (`INADDR_ANY` on Windows, a passive wildcard address elsewhere; see [docs/research.md](docs/research.md)). Pure BASIC therefore cannot bind to `127.0.0.1` only. qbarrage's default is a **loopback-only accept policy**: the host accepts a connection, checks the peer address with `_CONNECTIONADDRESS`, and closes anything that is not `127.0.0.1` or `::1` before a single game byte is exchanged. `--lan` and `--internet` are explicit opt-ins. The host screen says plainly that the operating system sees the port as open while hosting, and that telnet-style play is cleartext.
+**Localhost, honestly.** QB64-PE's `_OPENHOST` takes only a port, and its runtime binds the listening socket to all interfaces (`INADDR_ANY` on Windows, a passive wildcard address elsewhere; see [docs/research.md](docs/research.md)). Pure BASIC therefore cannot bind to `127.0.0.1` only. qbarrage's default is a **loopback-only accept policy**: the host accepts a connection, checks the peer address with `_CONNECTIONADDRESS`, and closes anything that is not `127.0.0.1` or `::1` before a single game byte is exchanged. `--lan` and `--internet` are explicit opt-ins. The host screen says plainly that the operating system sees the port as open while hosting, and that telnet-style play is cleartext. To play across the internet, use the tested encrypted route in [docs/remote-play.md](docs/remote-play.md).
 
 ## Build and run
 
@@ -75,6 +75,7 @@ Toolchain pin: QB64 Phoenix Edition v4.8.1 (released Dec 19, 2026, [release](htt
 - [docs/math.md](docs/math.md): ballistics with wind, why closed form beats Euler, tunneling bounds, exact target solver, deterministic PRNG, craters, and proof-code math.
 - [docs/protocol.md](docs/protocol.md): the plain-text TCP line protocol.
 - [docs/agent-guide.md](docs/agent-guide.md): telnet, spectator, benchmark, and custom agent quickstart.
+- [docs/remote-play.md](docs/remote-play.md): encrypted play across the internet with a stock TLS relay.
 - [docs/research.md](docs/research.md): QB64-PE facts with sources.
 - [docs/prior-art.md](docs/prior-art.md): what exists and what is new here.
 

@@ -133,3 +133,10 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - The magazine prints five one-line experiments after it. The typesetter looks up each line and stops if the text has changed.
 
 **Exit:** a test driver runs the real starter routines on every OS: landings match the closed form, and each player can win every generated city.
+
+## Wave 16: a protected route for remote play (done)
+
+- [docs/remote-play.md](docs/remote-play.md) and `tools/protected/`: stock stunnel relays with TLS 1.3, the `X25519MLKEM768` group only, and certificates on both sides. The BASIC programs and the protocol are unchanged, and local telnet stays plain.
+- `test/protected/run.mjs` compares the same match on both routes and checks every refusal in throwaway containers.
+
+**Exit:** the container test passes on Linux CI. Not covered: a real internet path, and stunnel on Windows or macOS.
