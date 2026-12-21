@@ -54,8 +54,8 @@ IF missT3Cnt > 0 THEN avgT3 = missT3Sum / missT3Cnt ELSE avgT3 = 0
 PRINT "AI 60-ROUND DUEL: P1 wins=" + _TRIM$(STR$(p1Wins)) + " AI wins=" + _TRIM$(STR$(p2Wins))
 PRINT "AI avg miss dist: turn1=" + _TRIM$(STR$(INT(avgT1))) + "px  turn3=" + _TRIM$(STR$(INT(avgT3))) + "px"
 
-IF p1Wins >= 5 AND p2Wins >= 5 AND (missT3Cnt = 0 OR avgT3 < avgT1) THEN
-    PRINT "AI TESTS PASS (balanced outcomes and shrinking wind error)"
+IF p1Wins >= 5 AND p2Wins >= 5 AND p1Wins + p2Wins >= 58 AND (missT3Cnt = 0 OR avgT3 < avgT1) THEN
+    PRINT "AI TESTS PASS (balanced outcomes, rounds that end, shrinking wind error)"
     SYSTEM 0
 ELSE
     PRINT "AI TESTS FAIL"
@@ -164,6 +164,7 @@ END SUB
 SUB ComputeAi2400 (turnNo AS INTEGER, outA AS INTEGER, outP AS INTEGER)
     DIM optA AS DOUBLE, bestA AS DOUBLE, bestP AS DOUBLE, tryA AS DOUBLE, tryP AS DOUBLE
     DIM x0 AS DOUBLE, y0 AS DOUBLE, xt AS DOUBLE, yt AS DOUBLE, aOff AS INTEGER
+    DIM found AS INTEGER
     x0 = pX(2) - 8.0#: y0 = pY(2) + 14.0#
     xt = pX(1): yt = pY(1) + 8.0#
     IF wind = 0 THEN
@@ -180,11 +181,19 @@ SUB ComputeAi2400 (turnNo AS INTEGER, outA AS INTEGER, outP AS INTEGER)
             tryP = SolvePower#(x0, y0, xt, yt, -1.0#, wind, tryA)
             IF tryP >= 10.0# AND tryP <= 100.0# THEN
                 IF ArcClearsSky%(x0, y0, -1.0#, wind, tryA, tryP, xt) THEN
-                    bestA = tryA: bestP = tryP: EXIT FOR
+                    bestA = tryA: bestP = tryP: found = -1: EXIT FOR
                 END IF
             END IF
         END IF
     NEXT aOff
+    IF NOT found THEN
+        FOR aOff = 1 TO 12
+            bestA = RandRange%(30, 82)
+            bestP = SolvePower#(x0, y0, xt, yt, -1.0#, wind, bestA)
+            IF bestP >= 10.0# AND bestP <= 100.0# THEN EXIT FOR
+            bestP = 100.0#
+        NEXT aOff
+    END IF
     DIM sc AS DOUBLE: sc = 0.65# ^ turnNo
     outA = INT(bestA + ((Next15& / 16383.5#) - 1.0#) * 6.0# * sc + 0.5#)
     outP = INT(bestP + ((Next15& / 16383.5#) - 1.0#) * 8.0# * sc + 0.5#)

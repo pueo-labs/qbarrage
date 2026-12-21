@@ -111,3 +111,10 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - `--ansi` and `--amber` now show color in a classic Windows console instead of raw escape codes.
 
 **Exit:** `test/test_client.mjs` and the watcher suites in `test/test_netplay.mjs` pass on every OS, including typing in a real terminal on Linux and macOS.
+
+## Wave 13: opponents that finish and a benchmark you can trust (done)
+
+- An opponent with every arc blocked now varies its throw. Before, 16% of rounds between two equal strong opponents had no winner after 30 throws, because both repeated the same blocked throw.
+- `--bench` plays each skyline twice with the rooftops swapped and prints the score with a 95% interval and a verdict.
+
+**Exit:** the TCP suite checks tier order, the interval and the share of unfinished rounds (at most 4%) on every OS.

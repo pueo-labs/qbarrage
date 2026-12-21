@@ -55,7 +55,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 ./build/proof --check QBARRAGE.BAS listing/QBARRAGE.chk  # find mistakes against the sheet
 ./build/netplay --serve 4000           # headless loopback-only TCP server
 ./build/netplay --join 127.0.0.1:4000 --ansi   # phosphor ANSI terminal client
-./build/netplay --bench 20 --t1 2 --t2 3       # automated AI arena benchmark
+./build/netplay --bench 300 --t1 2 --t2 3      # which opponent is stronger, and how sure
 node tools/example-agent/agent.mjs 127.0.0.1 4000  # reference TCP agent
 telnet 127.0.0.1 4000                  # or take the other rooftop from telnet
 ```

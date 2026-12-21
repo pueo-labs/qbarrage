@@ -50,8 +50,9 @@ For colorized phosphor terminal play with live parabolic trajectory arcs (`.` an
    ```
 4. **AI benchmark (`--bench`, no sockets):**
    ```sh
-   ./build/netplay --bench 20 --t1 2 --t2 3 --seed 42424
+   ./build/netplay --bench 300 --t1 2 --t2 3 --seed 7
    ```
+   Side A uses tier `--t1` and side B tier `--t2`. Every skyline is played twice with the rooftops swapped, and the score comes with a 95% interval ([math.md](math.md) 1.9). Twenty rounds are rarely enough to tell two tiers apart; 300 take a few seconds.
 
 ## Writing your own agent
 
