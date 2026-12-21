@@ -17,38 +17,27 @@ fi
 
 mkdir -p "$ROOT_DIR/build"
 
-# The compiler keeps each scratch object (internal/temp*/qbx.o) between runs
-# and lets make compare timestamps. Apple's make compares whole seconds, so
+# The compiler keeps its scratch object (internal/temp*/qbx.o) between runs and
+# lets make compare timestamps. Apple's make compares whole seconds, so
 # back-to-back compiles can link the previous program
-# (QB64-Phoenix-Edition/QB64pe issue 848). Dropping the objects before every
-# batch forces a real compile on every platform.
+# (QB64-Phoenix-Edition/QB64pe issue 848). Dropping the object first forces a
+# real compile. Compiles run one at a time on purpose: every compiler process
+# shares internal/config, and two that start together can stop each other.
 QB64PE_DIR="$(cd "$(dirname "$(command -v "$QB64PE")")" && pwd)"
-JOBS="${JOBS:-4}"
 
-# Compiles "source output" pairs, at most $JOBS at a time. The compiler takes
-# an exclusive lock on a scratch folder per process, so a batch is safe.
 compile_all() {
-    local pids outs pair src out i failed=0
-    while [ "$#" -gt 0 ]; do
-        rm -f "$QB64PE_DIR"/internal/temp*/qbx.o
-        pids=(); outs=()
-        while [ "$#" -gt 0 ] && [ "${#pids[@]}" -lt "$JOBS" ]; do
-            pair="$1"; shift
-            src="${pair% *}"; out="${pair#* }"
-            echo "[build] $src -> $out"
-            rm -f "$ROOT_DIR/$out"
-            "$QB64PE" -x -w "$ROOT_DIR/$src" -o "$ROOT_DIR/$out" >"$ROOT_DIR/$out.log" 2>&1 &
-            pids+=("$!"); outs+=("$out")
-        done
-        for i in "${!pids[@]}"; do
-            if ! wait "${pids[$i]}" || [ ! -x "$ROOT_DIR/${outs[$i]}" ]; then
-                echo "ERROR: compile failed for ${outs[$i]}" >&2
-                cat "$ROOT_DIR/${outs[$i]}.log" >&2
-                failed=1
-            fi
-        done
+    local pair src out
+    for pair in "$@"; do
+        src="${pair% *}"; out="${pair#* }"
+        echo "[build] $src -> $out"
+        rm -f "$ROOT_DIR/$out" "$QB64PE_DIR"/internal/temp*/qbx.o
+        if ! "$QB64PE" -x -w "$ROOT_DIR/$src" -o "$ROOT_DIR/$out" >"$ROOT_DIR/build/compile.log" 2>&1 ||
+            [ ! -x "$ROOT_DIR/$out" ]; then
+            cat "$ROOT_DIR/build/compile.log" >&2
+            echo "ERROR: compile failed for $src" >&2
+            exit 1
+        fi
     done
-    [ "$failed" -eq 0 ]
 }
 
 echo "=== Compile ==="
@@ -91,6 +80,9 @@ echo "=== Wave 3: Physics and AI tests ==="
 
 echo "=== Wave 4: Magazine listing typesetter ==="
 node "$ROOT_DIR/tools/typeset/typeset.mjs" --verify "$ROOT_DIR/build/proof"
+
+echo "=== Wave 11: Recovery guide ==="
+node "$ROOT_DIR/test/test_proof.mjs" "$ROOT_DIR/build/proof"
 
 echo "=== Wave 5: NETPLAY network chapter ==="
 node "$ROOT_DIR/test/test_netplay.mjs" "$ROOT_DIR/build/netplay"

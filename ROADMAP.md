@@ -94,3 +94,11 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - [docs/math.md](docs/math.md) section 1.3 now states what the walk guarantees (no wall can be jumped, never more than one pixel from the arc) and what it does not (every cell the arc touches). The game rule is unchanged.
 
 **Exit:** the comparison runs in the build on every OS and the documented numbers match its output.
+
+## Wave 11: recoverable type-in (automated done; human reader trial open)
+
+- `PROOF.BAS --check` prints a short guide before the row list: which printed line, page and row was dropped, added or mistyped, or which region is unclear because codes repeat. The row list stops after 10 entries. Verdict and codes are unchanged.
+- `PROOF.BAS --pages` and `--page n` give a route that needs only the paper copy. The magazine now breaks at 55 lines with a checkpoint at the foot of every page.
+- The magazine page uses the same guide. `test/test_proof.mjs` checks that both print identical advice for planted mistakes at page breaks, at the end of the file, in repeated codes and with CRLF line ends.
+
+**Exit:** planted mistakes are named correctly on every OS. Still open: a person who has not seen the project repairs a planted missing line from the printed instructions ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).
