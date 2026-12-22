@@ -76,8 +76,10 @@ A receiver that stops reading is dropped, not waited for: when a socket's send b
 ## Rules
 
 - Unknown commands, out-of-range numbers, lines over 120 bytes and non-printable bytes get `ERR` and are otherwise ignored. Telnet negotiation bytes (IAC sequences, `0xFF`) are discarded before line framing.
-- Each connection may send 30 lines per clock second. Further lines in that second get `ERR rate limit exceeded` and are ignored. A legal `FIRE` on the player's own turn is never limited. After any `ERR` to a `FIRE`, it is still that player's turn unless a `TURN` line says otherwise, so an agent should wait a second and send again.
-- A player who does not fire within 60 seconds of `TURN` forfeits the turn.
+- Each connection may send 30 lines per clock second. Further lines in that second get `ERR rate limit exceeded` and are ignored. A legal `FIRE` on the player's own turn is never limited. After any `ERR` to a `FIRE`, it is still that player's turn unless a `TURN` line says otherwise, so an agent should wait a second and send again. A connection that sends more than 300 lines in one second is closed with `BYE`.
+- A player who does not fire within 60 seconds of `TURN` forfeits the turn. Three forfeits in a row by the same player end the match. The count starts again with every throw.
+- A player who waits 15 minutes for an opponent without sending a line gets `BYE` and frees the seat. `--lobby-wait` sets the time in seconds, and any line, such as `PING`, starts it again.
+- A connection that sends an HTTP request line or a line over 120 bytes before it has a seat or watches is closed. Otherwise a web page could use the browser on the host's own machine, whose address is trusted, to take a seat.
 - Default host policy is loopback-only (see the README): peers whose address is not `127.0.0.1` or `::1` are closed before `HELLO`. `--lan` allows RFC1918 private addresses plus loopback; `--internet` accepts any peer and prints an explicit cleartext warning. For remote play use the tunnel in [remote-play.md](remote-play.md) instead; it carries this protocol unchanged.
 - Spectators receive all game-state broadcasts (`SKY`, `POS`, `WIND`, `TURN`, `SHOT`, `IMPACT`, `CRATER`, `SCORE`, `SAY`, `BYE`) and may send `MAP`, `HELP`, `PING`, or `QUIT`, but `FIRE` and `SAY` return `ERR`.
 

@@ -183,6 +183,16 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Exit:** CI on every OS plays 128 fights and six whole nights with bots in both chairs, checks each rule on its own, and measures every line of text against its box. On Linux it also plays the first fight through the real window. Not covered: whether people find it funny, and the picture and sound on a Mac.
 
+## Wave 23: bug hunt and security review (done)
+
+Two independent reviews, one of the new game and one of the whole repository. Each fix that a test can reach has one.
+
+- **Game:** the daily run is the same for everyone however long a fight takes, changing an option during it no longer touches the story's save, a key that closes one screen does not act on the next, an unreadable save file cannot stop the start, and several keys pressed within one frame all count in the menus.
+- **Server:** a web page cannot take a seat through the browser on the host's machine, a flood of lines closes only the connection that sends it, three forfeits in a row end a match, and an endless wait frees the seat.
+- **Repository:** actions are pinned to full commit ids and kept current by Dependabot, the magazine and its checksum sheets get build provenance like the archives, the magazine page may not load anything from outside, and [SECURITY.md](SECURITY.md) says how to report a problem privately.
+
+**Not done:** rules that restrict who may push to `main` or change a release. That is the owner's decision.
+
 ## Still open
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).

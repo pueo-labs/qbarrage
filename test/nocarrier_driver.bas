@@ -124,6 +124,36 @@ PRINT #1, "stage=99999999999": PRINT #1, "tries=-5": PRINT #1, "up3=1E300": PRIN
 CLOSE #1
 LoadGame
 Check stage = NSTAGE AND tries = 0 AND ups(3) = 7 AND textSpeed = 1, "a damaged save file is held to sane values"
+
+' The daily run borrows the story's stage and upgrades, never its save
+ForgetNight: stage = 6: tries = 1: ups(1) = 3: DailyStart 20261221
+ups(4) = 2: DailyRival 1: SaveGame
+LoadGame
+Check keepStage = 6 AND stage = 6 AND tries = 1 AND ups(1) = 3 AND ups(4) = 0, "saving during the daily run keeps the story's progress"
+DailyEnd
+Check stage = 6 AND tries = 1 AND ups(1) = 3 AND ups(4) = 0, "the story comes back after the daily run"
+headless = 1: ForgetNight: DailyStart 20261221
+FOR j = 1 TO 2
+    s = "": seed = j * 999
+    FOR n = 1 TO 12
+        FOR i = 1 TO j * 37: a = Rand#: NEXT ' a longer fight draws more numbers
+        DailyRival n: s = s + STR$(fkind(2)) + STR$(INT(fx(1))) + STR$(INT(fy(2))) + STR$(wind)
+        FOR i = 1 TO NRULE: s = s + STR$(rules(i)): NEXT
+        DailySeed n, 1: OfferUps i, g, r: s = s + STR$(i) + STR$(g) + STR$(r)
+    NEXT
+    IF j = 1 THEN PRINT "  today: "; LEFT$(s, 60): textFault = s
+NEXT
+Check s = textFault, "everybody gets the same daily run, however long they play"
+DailyEnd: headless = 2: StageRules 0: storyFight = 0
+
+' One blast that takes both: the thrower wins
+StartFight 11, 100, 0: fhp(1) = 1: fhp(2) = 1: fx(2) = fx(1) + 30: fy(2) = fy(1)
+Explode fx(1) + 15, fy(1) - 26, 4, 2, 3
+Check winner = 2, "one blast that takes both counts for the thrower"
+StartFight 11, 100, 0: fhp(1) = 1: fhp(2) = 1: fx(2) = fx(1) + 30: fy(2) = fy(1)
+Explode fx(1) + 15, fy(1) - 26, 4, 1, 3
+Check winner = 1, "whoever throws it"
+
 KILL SAVEFILE
 MKDIR SAVEFILE
 SaveGame

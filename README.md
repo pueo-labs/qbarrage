@@ -16,7 +16,7 @@
 
 November 1994. The phone company has given nine people the same number, and whoever is still online at sunrise keeps it. You run a bulletin board with four users: your mom, a man who corrects people, someone who thinks you are a pizza place, and LURKER, who has never posted.
 
-`NOCARRIER.BAS` is a second, bigger game in one BASIC file: eight rivals who each break the rules in their own way, twelve upgrades, six kinds of disk, a daily run that is the same for everyone, and two-player duels. Every portrait, skyline, sound and song is made by the program. There are no libraries, no asset files and no network code. It is far too long to type in, which is why magazines had cover disks. The story notes, with spoilers, are in [docs/story.md](docs/story.md).
+`NOCARRIER.BAS` is a second, bigger game in one BASIC file: eight rivals with terrible ideas and rules of their own, twelve upgrades, six kinds of disk, a daily run that is the same for everyone, and two-player duels. Every portrait, skyline, sound and song is made by the program. There are no libraries, no asset files and no network code. It is far too long to type in, which is why magazines had cover disks. The story notes, with spoilers, are in [docs/story.md](docs/story.md).
 
 | Everyone has a reason | Your callers comment on everything |
 |---|---|

@@ -21,6 +21,7 @@ DIM SHARED ups(1 TO NUP) AS INTEGER, upName(1 TO NUP) AS STRING, upText(1 TO NUP
 DIM SHARED diskName(1 TO NDISK) AS STRING, diskText(1 TO NDISK) AS STRING
 DIM SHARED whoName(0 TO 11) AS STRING, whoBoard(0 TO 11) AS STRING
 DIM SHARED ruleText(1 TO NRULE) AS STRING
+DIM SHARED daily AS INTEGER, dayNo AS LONG, keepStage AS INTEGER, keepTries AS INTEGER, keepUps(1 TO NUP) AS INTEGER
 DIM SHARED headless AS INTEGER, saveBad AS INTEGER, quiet AS INTEGER
 
 ' --- Fight state ---
@@ -63,7 +64,7 @@ DIM SHARED dropX(1 TO 160) AS SINGLE, dropY(1 TO 160) AS SINGLE
 ' --- Input ---
 DIM SHARED kOK AS INTEGER, kBack AS INTEGER, kUp AS INTEGER, kDown AS INTEGER, kLeft AS INTEGER, kRight AS INTEGER
 DIM SHARED kNum AS INTEGER, kChar AS STRING, mx AS INTEGER, my AS INTEGER, mClick AS INTEGER, mMoved AS INTEGER
-DIM SHARED mWas AS INTEGER, mFast AS INTEGER, skipScene AS INTEGER, mSpin AS INTEGER
+DIM SHARED mWas AS INTEGER, mFast AS INTEGER, skipScene AS INTEGER, mSpin AS INTEGER, inFight AS INTEGER
 
 ' --- Sound: a small synthesizer ---
 DIM SHARED vOn(1 TO 16) AS INTEGER, vF(1 TO 16) AS DOUBLE, vBend(1 TO 16) AS DOUBLE, vVol(1 TO 16) AS DOUBLE
@@ -245,8 +246,8 @@ SUB BeginTurn
     IF cur = 2 THEN theirTurns = theirTurns + 1
     IF fbill(cur) > 0 THEN
         fbill(cur) = fbill(cur) - 1
+        Note "FREE TRIAL: 10 health billed to " + NameOf$(cur) + ". To cancel, please hold."
         Harm cur, 10, fx(cur), fy(cur) - 60
-        Note "FREE TRIAL: " + NameOf$(cur) + " was billed 10. To cancel, please hold."
         IF phase = POVER THEN EXIT SUB
     END IF
     IF adN > 0 THEN
@@ -269,8 +270,12 @@ SUB BeginTurn
         END IF
     END IF
     IF rules(RDOUBLE) AND cur = 2 AND theirTurns MOD 3 = 0 THEN
-        Bark 2, "MOM I'M IN THE ABYSS"
-        Note "KYLE'S MOTHER picked up the kitchen phone. He loses this turn."
+        IF fkind(2) = 7 THEN
+            Bark 2, "MOM I'M IN THE ABYSS"
+            Note "KYLE'S MOTHER picked up the kitchen phone. He loses this turn."
+        ELSE
+            Note "Somebody needs the phone. " + NameOf$(2) + " loses this turn."
+        END IF
         phase = PSETTLE: phaseT = 0: thrown = 9
         EXIT SUB
     END IF
@@ -513,13 +518,14 @@ FUNCTION BlastHurt# (k AS INTEGER, own AS INTEGER)
 END FUNCTION
 
 SUB Explode (x AS DOUBLE, y AS DOUBLE, k AS INTEGER, own AS INTEGER, hit AS INTEGER)
-    DIM r AS INTEGER, p AS INTEGER, d AS DOUBLE, reach AS DOUBLE, h AS DOUBLE, missed AS INTEGER
+    DIM r AS INTEGER, p AS INTEGER, q AS INTEGER, d AS DOUBLE, reach AS DOUBLE, h AS DOUBLE, missed AS INTEGER
     r = BlastR%(k, own): reach = r + 26: missed = -1
     Carve x, y, r
     Burst x, y, 26 + r \ 2, 0: Burst x, y, 10 + r \ 6, 1: Burst x, y, 8, 3
     shake = r / 5: IF k = 4 THEN flash = 6
     Tone 90 + r, .99992, .5, .5, 3: Tone 110, .99994, .5, .45, 0
-    FOR p = 1 TO 2
+    FOR q = 1 TO 2 ' the other side first: if one blast takes both, the thrower wins
+        p = 3 - own: IF q = 2 THEN p = own
         d = SQR((x - fx(p)) ^ 2 + (y - fy(p) + 26) ^ 2)
         IF d < reach OR hit = p THEN
             h = BlastHurt#(k, own) * (1 - .65 * Clamp#((d - 18) / (reach - 18), 0, 1))
@@ -646,12 +652,50 @@ FUNCTION PickUp% (notA AS INTEGER, notB AS INTEGER)
     PickUp% = n
 END FUNCTION
 
+' The daily run. Only the date and the number of the fight decide who is next,
+' the town and the first winds, however long the last fight took. The cards
+' come from the same draw, but skip what this player already has.
+SUB DailyStart (day AS LONG)
+    DIM i AS INTEGER
+    keepStage = stage: keepTries = tries: tries = 0: storyFight = 0: dayNo = day
+    FOR i = 1 TO NUP: keepUps(i) = ups(i): ups(i) = 0: NEXT
+    daily = -1
+END SUB
+
+SUB DailyEnd
+    DIM i AS INTEGER
+    IF daily = 0 THEN EXIT SUB
+    stage = keepStage: tries = keepTries: daily = 0
+    FOR i = 1 TO NUP: ups(i) = keepUps(i): NEXT
+END SUB
+
+SUB DailySeed (n AS INTEGER, what AS INTEGER)
+    DIM i AS INTEGER
+    seed = dayNo * 97 + n * 1009 + what * 500009
+    FOR i = 1 TO 20: IF Rand# < 0 THEN EXIT FOR
+    NEXT
+END SUB
+
+SUB DailyRival (n AS INTEGER)
+    DIM i AS INTEGER, was AS INTEGER, who AS INTEGER
+    FOR i = 1 TO n ' replay the list, so nobody comes twice in a row
+        was = who: DailySeed i, 0
+        DO: who = Pick%(1, 8): LOOP WHILE who = was
+    NEXT
+    stage = who
+    StageRules who
+    IF n >= 4 THEN rules(Pick%(1, NRULE)) = -1
+    IF n >= 8 THEN rules(Pick%(1, NRULE)) = -1
+    StartFight who, 55 + 9 * n, Clamp#(10 - n * .5, 3, 10)
+END SUB
+
 SUB LoadGame
     DIM f AS INTEGER, s AS STRING, k AS STRING, v AS LONG, e AS INTEGER, i AS INTEGER
     IF _FILEEXISTS(SAVEFILE) = 0 THEN EXIT SUB
     ON ERROR GOTO SaveTrouble
     f = FREEFILE: OPEN SAVEFILE FOR INPUT AS #f
-    DO UNTIL EOF(f) OR saveBad
+    IF saveBad THEN ON ERROR GOTO 0: EXIT SUB
+    DO UNTIL EOF(f)
         LINE INPUT #f, s
         e = INSTR(s, "=")
         IF e > 1 THEN
@@ -677,18 +721,24 @@ SUB LoadGame
 END SUB
 
 SUB SaveGame
-    DIM f AS INTEGER, i AS INTEGER
+    DIM f AS INTEGER, i AS INTEGER, s AS INTEGER, t AS INTEGER, u(1 TO NUP) AS INTEGER
     IF headless = 1 THEN EXIT SUB
+    s = stage: t = tries
+    FOR i = 1 TO NUP: u(i) = ups(i): NEXT
+    IF daily THEN ' the daily run borrows these; the story's own go to the disk
+        s = keepStage: t = keepTries
+        FOR i = 1 TO NUP: u(i) = keepUps(i): NEXT
+    END IF
     saveBad = 0
     ON ERROR GOTO SaveTrouble
     f = FREEFILE: OPEN SAVEFILE FOR OUTPUT AS #f
     IF saveBad = 0 THEN
         PRINT #f, "amber=" + LTRIM$(STR$(-amber)): PRINT #f, "calm=" + LTRIM$(STR$(-calm))
         PRINT #f, "music=" + LTRIM$(STR$(-musicOn)): PRINT #f, "sound=" + LTRIM$(STR$(-soundOn))
-        PRINT #f, "text=" + LTRIM$(STR$(textSpeed)): PRINT #f, "stage=" + LTRIM$(STR$(stage))
-        PRINT #f, "tries=" + LTRIM$(STR$(tries)): PRINT #f, "finished=" + LTRIM$(STR$(-finished))
+        PRINT #f, "text=" + LTRIM$(STR$(textSpeed)): PRINT #f, "stage=" + LTRIM$(STR$(s))
+        PRINT #f, "tries=" + LTRIM$(STR$(t)): PRINT #f, "finished=" + LTRIM$(STR$(-finished))
         PRINT #f, "best=" + LTRIM$(STR$(bestRun))
-        FOR i = 1 TO NUP: PRINT #f, "up" + LTRIM$(STR$(i)) + "=" + LTRIM$(STR$(ups(i))): NEXT
+        FOR i = 1 TO NUP: PRINT #f, "up" + LTRIM$(STR$(i)) + "=" + LTRIM$(STR$(u(i))): NEXT
         CLOSE #f
     END IF
     ON ERROR GOTO 0
@@ -1756,6 +1806,9 @@ SUB ReadInput
             CASE 49 TO 57: kNum = k - 48
         END SELECT
         IF k > 32 AND k < 127 THEN kChar = LCASE$(CHR$(k))
+        ' Menus take one key a frame, so a slow computer loses none. In a
+        ' fight held keys repeat, and what piled up is stale.
+        IF inFight = 0 AND (kOK OR kBack OR kUp OR kDown OR kLeft OR kRight OR kNum) THEN EXIT DO
     LOOP
     ox = mx: oy = my
     WHILE _MOUSEINPUT
@@ -1904,7 +1957,7 @@ SUB Say (who AS INTEGER, mood AS INTEGER, s AS STRING)
 END SUB
 
 FUNCTION Choice% (a AS STRING, b AS STRING)
-    DIM at AS INTEGER, i AS INTEGER, x AS INTEGER, s AS STRING
+    DIM at AS INTEGER, i AS INTEGER, x AS INTEGER, s AS STRING, shownFor AS INTEGER
     IF headless THEN Choice% = 1: EXIT FUNCTION
     at = 2
     DO
@@ -1921,7 +1974,12 @@ FUNCTION Choice% (a AS STRING, b AS STRING)
         Present
         IF kLeft THEN at = 1
         IF kRight THEN at = 2
-    LOOP UNTIL kOK OR (mClick AND Over%(90, 500, 1190, 600))
+        shownFor = shownFor + 1
+        IF mClick THEN
+            IF Over%(90, 500, 620, 600) THEN at = 1: kOK = -1
+            IF Over%(660, 500, 1190, 600) THEN at = 2: kOK = -1
+        END IF
+    LOOP UNTIL kOK AND shownFor > 25
     Choice% = at
 END FUNCTION
 
@@ -2015,7 +2073,7 @@ END SUB
 
 ' --- Choosing an upgrade ---
 SUB ChooseUp
-    DIM o(1 TO 3) AS INTEGER, at AS INTEGER, i AS INTEGER, j AS INTEGER, n AS INTEGER, x AS INTEGER, r(1 TO 4) AS STRING, done AS INTEGER
+    DIM o(1 TO 3) AS INTEGER, at AS INTEGER, i AS INTEGER, j AS INTEGER, n AS INTEGER, x AS INTEGER, r(1 TO 4) AS STRING, done AS INTEGER, shownFor AS INTEGER
     OfferUps o(1), o(2), o(3)
     IF headless THEN ups(o(1)) = ups(o(1)) + 1: EXIT SUB
     at = 2
@@ -2039,8 +2097,11 @@ SUB ChooseUp
         Present
         IF kLeft AND at > 1 THEN at = at - 1
         IF kRight AND at < 3 THEN at = at + 1
-        IF kNum >= 1 AND kNum <= 3 THEN at = kNum
+        shownFor = shownFor + 1
         done = kOK
+        IF kNum >= 1 AND kNum <= 3 THEN at = kNum: done = -1
+        ' Enter pressed a few times too many must not pick a card
+        IF shownFor < 25 THEN done = 0: mClick = 0
         IF mClick THEN
             FOR i = 1 TO 3: IF Over%(60 + (i - 1) * 395, 200, 430 + (i - 1) * 395, 560) THEN at = i: done = -1
             NEXT
@@ -2087,7 +2148,7 @@ FUNCTION Fight%
         IF helpers = 1 AND had = 0 AND phase = PSTART THEN had = -1: Conference: Song 8
         IF phase = POVER AND phaseT > 100 THEN EXIT DO
         FightDraw n, byMouse
-        Present
+        inFight = -1: Present: inFight = 0
         IF kBack THEN
             q = PauseMenu%
             IF q THEN Fight% = 1: EXIT FUNCTION
@@ -2134,7 +2195,7 @@ SUB PickDisk (k AS INTEGER)
     IF ammo(cur, k) > 0 THEN
         fdisk(cur) = k: Note diskName(k) + ": " + diskText(k): Tone 600, 1, .1, .06, 2
     ELSE
-        Note "No " + diskName(k) + " remain tonight.": Tone 160, 1, .2, .12, 1
+        Note "No " + diskName(k) + " left tonight.": Tone 160, 1, .2, .12, 1
     END IF
 END SUB
 
@@ -2262,7 +2323,8 @@ SUB DrawAim
         Txt ScrX!(x) + COS(a * PI / 180) * 142 - 24, ScrY!(y) - SIN(a * PI / 180) * 142 - 8, "BANNED", 3, 1
     END IF
     vx = COS(fang(cur) * PI / 180) * fpow(cur) / 100 * VMAX: vy = -SIN(fang(cur) * PI / 180) * fpow(cur) / 100 * VMAX
-    n = 42 + 10 * tries: IF cur = 1 AND human(2) = 0 THEN n = n + 55 * ups(5)
+    n = 42: IF human(2) = 0 THEN n = n + 10 * tries
+    IF cur = 1 AND human(2) = 0 THEN n = n + 55 * ups(5)
     IF stage = 1 AND storyFight THEN n = n + 26
     FOR i = 1 TO n
         x = x + vx * h + w * h * h / 2: y = y + vy * h + GRAV * h * h / 2: vx = vx + w * h: vy = vy + GRAV * h
@@ -2363,7 +2425,13 @@ FUNCTION PauseMenu% ' -1 to leave the fight
             Panel 420, 230 + i * 80, 860, 290 + i * 80, at = i
             Middle 244 + i * 80, s, 3 - (at = i), 2
         NEXT
-        Hint 590, "Hang up goes to the title. The night is saved up to the last fight you won."
+        IF storyFight THEN
+            Hint 590, "Hang up goes to the title. The night is saved up to the last fight you won."
+        ELSEIF daily THEN
+            Hint 590, "Hanging up ends this run. Your best run is saved."
+        ELSE
+            Hint 590, "Hang up goes to the title."
+        END IF
         IF hit THEN
             IF at = 1 THEN EXIT DO
             IF at = 3 THEN PauseMenu% = -1: EXIT DO
@@ -2371,8 +2439,8 @@ FUNCTION PauseMenu% ' -1 to leave the fight
         END IF
         Present
         IF kBack THEN EXIT DO
-        IF kUp AND at > 1 THEN at = at - 1
-        IF kDown AND at < 3 THEN at = at + 1
+        IF kUp THEN at = (at + 1) MOD 3 + 1
+        IF kDown THEN at = at MOD 3 + 1
     LOOP
     kBack = 0: kOK = 0: mClick = 0
 END FUNCTION
@@ -2380,7 +2448,7 @@ END FUNCTION
 SUB OptionsMenu
     DIM at AS INTEGER, i AS INTEGER, s AS STRING, hit AS INTEGER, k AS INTEGER
     at = 1
-    Present
+    kOK = 0: kLeft = 0: kRight = 0: mClick = 0
     DO
         DrawTown: NewCanvas
         LINE (0, 0)-(SW, SH), Ink~&(.02, 190), BF
@@ -2445,6 +2513,8 @@ SUB TitleScreen
     StageRules 0: storyFight = 0
     fkind(2) = 1 + INT(RND * 7): fkind(1) = 0: onTitle = -1: BuildTown: onTitle = 0
     Song 0: at = 1
+    kOK = 0: kBack = 0: mClick = 0 ' whatever closed the last screen is spent
+    _TITLE "NO CARRIER - 555-0142" ' everything is painted, keys work
     DO
         Backdrop
         IF calm THEN r = 0 ELSE r = SIN(tick / 40) * 4
@@ -2485,10 +2555,6 @@ SUB TitleScreen
         END SELECT
         Hint 677, s
         IF saveBad THEN Middle 700, "The disk will not take the save file. Progress lasts until you quit.", 4, 1
-        Present
-        IF kUp THEN at = (at + 4) MOD 6 + 1: armed = 0
-        IF kDown THEN at = at MOD 6 + 1: armed = 0
-        IF kBack THEN at = 6
         IF hit THEN
             Tone 660, 1, .15, .1, 2
             SELECT CASE at
@@ -2501,6 +2567,10 @@ SUB TitleScreen
                 CASE 6: SYSTEM
             END SELECT
         END IF
+        Present
+        IF kUp THEN at = (at + 4) MOD 6 + 1: armed = 0
+        IF kDown THEN at = at MOD 6 + 1: armed = 0
+        IF kBack THEN at = 6
     LOOP
 END SUB
 
@@ -2556,42 +2626,22 @@ SUB Clock ' a short card: who, when and the one rule that matters
     mMoved = 0
 END SUB
 
-' The date picks the run, so everybody gets the same one
 SUB EndlessMode
-    DIM keep(1 TO NUP) AS INTEGER, i AS INTEGER, n AS INTEGER, r AS INTEGER, ks AS INTEGER, kt AS INTEGER, who AS INTEGER, was AS INTEGER, d AS STRING
-    FOR i = 1 TO NUP: keep(i) = ups(i): ups(i) = 0: NEXT
-    ks = stage: kt = tries: tries = 0: storyFight = 0
+    DIM n AS INTEGER, r AS INTEGER, d AS STRING
     d = DATE$
-    seed = VAL(RIGHT$(d, 4)) * 400 + VAL(LEFT$(d, 2)) * 32 + VAL(MID$(d, 4, 2))
-    FOR i = 1 TO 20: who = INT(Rand# * 7): NEXT
-    who = 0
+    DailyStart VAL(RIGHT$(d, 4)) * 400 + VAL(LEFT$(d, 2)) * 32 + VAL(MID$(d, 4, 2))
     DO
-        n = n + 1: was = who
-        DO: who = Pick%(1, 8): LOOP WHILE who = was
-        EndlessRules who, n
-        stage = who
-        StartFight who, 55 + 9 * n, Clamp#(10 - n * .5, 3, 10)
+        n = n + 1
+        DailyRival n
         Clock
         r = Fight%
         IF r <> -1 THEN EXIT DO
-        IF n > bestRun THEN bestRun = n: stage = ks: tries = kt: SwapUps keep(): SaveGame: SwapUps keep(): tries = 0
+        IF n > bestRun THEN bestRun = n: SaveGame
+        DailySeed n, 1
         ChooseUp
     LOOP
-    stage = ks: tries = kt
-    FOR i = 1 TO NUP: ups(i) = keep(i): NEXT
+    DailyEnd
     RunOver n - 1
-END SUB
-
-SUB SwapUps (k() AS INTEGER)
-    DIM i AS INTEGER, t AS INTEGER
-    FOR i = 1 TO NUP: t = ups(i): ups(i) = k(i): k(i) = t: NEXT
-END SUB
-
-SUB EndlessRules (who AS INTEGER, n AS INTEGER)
-    DIM extra AS INTEGER
-    StageRules who
-    IF n >= 4 THEN extra = Pick%(1, NRULE): rules(extra) = -1
-    IF n >= 8 THEN extra = Pick%(1, NRULE): rules(extra) = -1
 END SUB
 
 SUB RunOver (n AS INTEGER)
@@ -2604,7 +2654,7 @@ SUB RunOver (n AS INTEGER)
         Middle 290, "Rivals disconnected:" + STR$(n), 4, 3
         Middle 370, "Best run:" + STR$(bestRun), 3, 2
         Middle 430, "Same run for everybody today. A new one tomorrow.", 2, 2
-        Middle 560, "Enter: back to the title", 1, 2
+        Hint 560, "Enter: back to the title"
         Present
     LOOP UNTIL i > 20 AND (kOK OR mClick OR kBack)
 END SUB
@@ -2659,7 +2709,7 @@ SUB Credits
     DATA "KYLE is twelve now. And a half."
     DATA "MR. TONE has 14 unread messages."
     DATA "He is saving them."
-    DATA "GARY remain a tip."
+    DATA "GARY left a tip."
     DATA "STEVE was invited to a wedding."
     DATA "LURKER is online."
     DATA "Thank you for staying on the line."

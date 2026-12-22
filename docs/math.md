@@ -212,7 +212,7 @@ The program steps this with h = 1/960 s using x += vx h + ax h^2 / 2, then vx +=
 
 **Sampling.** A disk is tested once per step. At launch speed it moves at most 760/960 = 0.79 px per step; a fall of 700 px beyond that adds up to sqrt(760^2 + 2 * 340 * 700) = 1027 px/s, or 1.07 px per step **[derived]**. Corners one pixel wide can be missed at the end of the longest falls. No wall in the town is that thin when it is painted.
 
-**Blast.** Damage at distance d from a person's middle is D (1 - 0.65 c), where c = (d - 18) / (R + 26 - 18) held to 0..1 and R is the crater radius. It is zero from d = R + 26. A direct hit (d < 22) adds 8. The thrower takes half of their own blast.
+**Blast.** Damage at distance d from a person's middle is D (1 - 0.65 c), where c = (d - 18) / (R + 26 - 18) held to 0..1 and R is the crater radius. It is zero from d = R + 26. A direct hit (d < 22) adds 8. The thrower takes half of their own blast. If one blast takes both, the thrower wins. Rivals whose throws come in threes do 0.6 of the damage each, and those who throw twice do 0.75.
 
 | disk | R | D |
 |---|---|---|

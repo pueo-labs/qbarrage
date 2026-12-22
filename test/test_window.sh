@@ -107,24 +107,26 @@ if [ -n "$STORY" ]; then
     # to its end by keyboard. Win or lose, the result has to reach the disk.
     cp "$STORY" nocarrier; SAV="$WORK/nocarrier.sav"
     ./nocarrier --mute 2>nocarrier.err & PID=$!
-    open_window "NO CARRIER"
-    sleep 2; keys Down Down Down Down Return; sleep 1; keys Return
-    until_true 10 "option saved" grep -qx "amber=1" "$SAV"
-    grep -qx "sound=1" "$SAV" || fail "--mute must not be remembered"
+    open_window "NO CARRIER - 555-0142"
+    # Faster than any frame: every key counts, in order, Options opens
+    sleep 2; xdotool key --delay 4 Down Down Down Down Return Down; sleep 1; keys Up Return
+    saved() { tr -d '\r' < "$SAV" | grep -q "$1"; } # BASIC ends lines with CR LF
+    until_true 20 "option saved" saved "^amber=1$"
+    saved "^sound=1$" || fail "--mute must not be remembered"
     sleep 1; keys Escape; sleep 1; keys Up Up Up Up Return; sleep 1
     keys Escape; sleep 1; keys Escape; sleep 1.5; keys Escape; sleep 1; keys Return; sleep 1
     keys Up Up 2; xdotool keydown f
     for _ in $(seq 240); do
         keys Return; sleep 0.4
-        grep -q "^stage=2$\|^tries=1$" "$SAV" && break
+        saved "^stage=2$\|^tries=1$" && break
     done
     xdotool keyup f
-    grep -q "^stage=2$\|^tries=1$" "$SAV" || fail "the first fight never ended: $(tr '\n' ' ' < "$SAV")"
+    saved "^stage=2$\|^tries=1$" || fail "the first fight never ended: $(tr '\n' ' ' < "$SAV")"
     kill -0 "$PID" || fail "NO CARRIER stopped"
-    # From wherever it is now, Esc leads out: scene, pause, title, quit
+    # From wherever it is now: skip the scene, or pause and hang up, or quit
     for _ in $(seq 12); do
-        keys Escape; sleep 0.6; kill -0 "$PID" 2>/dev/null || break
-        keys Up Return; sleep 0.6; kill -0 "$PID" 2>/dev/null || break
+        keys Escape Up Return; sleep 1; kill -0 "$PID" 2>/dev/null || break
+        keys Escape Return; sleep 1; kill -0 "$PID" 2>/dev/null || break
     done
     until_true 5 "NO CARRIER quits" bash -c "! kill -0 $PID"
     wait "$PID" || fail "NO CARRIER exit code $?"

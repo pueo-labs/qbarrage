@@ -11,6 +11,11 @@
 /listing/
 *.pdf
 
+# Certificates and keys made by tools/protected/make-certs.sh
+*.key
+*.pem
+*.csr
+
 # Scratch
 /.agents/
 *.log
