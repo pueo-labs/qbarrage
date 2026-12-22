@@ -17,8 +17,15 @@ env:
 
 jobs:
   verify-linux:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: a program needs the C library it was built with or a
+    # newer one, and the archive should run on more than this year's systems.
+    # tools/package.mjs checks the result. Review by Dec 31, 2027.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -56,9 +63,28 @@ jobs:
           name: qbarrage-magazine-listings
           path: listing/
 
+      - name: Pack a ready-to-play archive and run what is in it
+        run: node tools/package.mjs "$HOME/tools/qb64pe"
+
+      - name: Record where the archive was built
+        if: github.event_name == 'push'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.job }}-archive
+          path: dist/
+
   verify-macos:
     runs-on: macos-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -81,9 +107,28 @@ jobs:
       - name: Run full build, audit, proof, physics, AI, typeset, and TCP suites
         run: bash ./build.sh
 
+      - name: Pack a ready-to-play archive and run what is in it
+        run: node tools/package.mjs "$HOME/tools/qb64pe"
+
+      - name: Record where the archive was built
+        if: github.event_name == 'push'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.job }}-archive
+          path: dist/
+
   verify-windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -106,3 +151,19 @@ jobs:
       - name: Run full build, audit, proof, physics, AI, typeset, and TCP suites
         shell: pwsh
         run: .\build.ps1
+
+      - name: Pack a ready-to-play archive and run what is in it
+        shell: pwsh
+        run: node tools/package.mjs "$env:USERPROFILE\tools\qb64pe"
+
+      - name: Record where the archive was built
+        if: github.event_name == 'push'
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.job }}-archive
+          path: dist/

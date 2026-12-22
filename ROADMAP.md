@@ -159,6 +159,13 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - **Protected route:** certificates for several friends, one folder each. The script refuses to overwrite a CA and works in Git Bash.
 - **Tests:** a regression test for each point that a test can reach, and the bot match now fails if the bot never throws or the match ends early. The window test no longer trips over a virtual screen that restarts itself.
 
+## Wave 20: ready-to-play downloads (done)
+
+- `tools/package.mjs` packs the programs, their sources, the magazine and the license texts into one archive per system. It then unpacks the archive in a fresh folder and runs the programs from there; on Linux it also plays the window test with them.
+- Archive names stay the same from release to release, so the README links always point at the latest one. CI records build provenance for every archive built from `main`.
+
+**Exit:** all three CI jobs build, unpack and run their archive. Not covered: signing for Windows and macOS, which costs money, and Intel Macs.
+
 ## Still open
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).
