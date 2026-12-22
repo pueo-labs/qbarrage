@@ -14,10 +14,10 @@ const cut = (text, mark) => {
   return parts;
 };
 
-const join = (listing, from, to, driver, out, tweak = (t) => t) => {
+const join = (listing, from, to, driver, out, tweak = (t) => t, fill = (t) => t) => {
   const [declarations, rest] = cut(tweak(read(listing)), from);
   const [, routines] = cut(rest, to);
-  const [main, helpers] = cut(read(driver), "\n' === DRIVER ROUTINES ===\n");
+  const [main, helpers] = cut(fill(read(driver)), "\n' === DRIVER ROUTINES ===\n");
   fs.mkdirSync(path.join(root, "build"), { recursive: true });
   fs.writeFileSync(path.join(root, "build", out), `$CONSOLE:ONLY\n${declarations}\n${main}\n${to.trimStart()}${routines}\n${helpers}`);
 };
@@ -25,8 +25,13 @@ const join = (listing, from, to, driver, out, tweak = (t) => t) => {
 join("QBARRAGE.BAS", "\nInitDefaults\nLoadSettings\n", "\n' === PART 1:", "test/game_driver.bas", "test_game.bas", (t) =>
   t.replace("$RESIZE:SMOOTH\n", "")
 );
-// The starter paces itself by waiting; the test does not need to
-join("STARTER.BAS", "\nSCREEN _NEWIMAGE", "\nSUB SetColors\n", "test/starter_driver.bas", "test_starter.bas", (t) =>
-  // cut() stops the build if the wait is no longer where we expect it
-  cut(cut(t, "        IF n MOD 4 = 0 THEN _LIMIT 60\n").join(""), "    _DELAY .15\n").join("")
+// The starter paces itself by waiting; the test does not need to.
+// cut() stops the build if the wait is no longer where we expect it.
+const hurry = (t) => cut(cut(t, "        IF n MOD 4 = 0 THEN _LIMIT 60\n").join(""), "    _DELAY .15\n").join("");
+const starter = [`\nSCREEN _NEWIMAGE`, "\nSUB SetColors\n", "test/starter_driver.bas"];
+join("STARTER.BAS", ...starter, "test_starter.bas", hurry);
+// The last add-on contains all of them
+join("steps/STEP4.BAS", ...starter, "test_steps.bas", hurry, (t) =>
+  cut(cut(t, "' @next city\n").join("cityNo = cityNo + 1\n"), "' @more tests\n").join(read("test/steps_driver.bas"))
+    .replace("STARTER TESTS PASS (real STARTER.BAS:", "STEPS TESTS PASS (real STEP4.BAS:")
 );

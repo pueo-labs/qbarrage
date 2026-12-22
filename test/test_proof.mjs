@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 import { execFile } from "node:child_process";
 import { recoveryGuide } from "../tools/typeset/guide.mjs";
 
@@ -33,7 +34,7 @@ function check(cond, label) {
 async function droppedSpaces() {
   const joins = /[A-Za-z0-9_.$%&!#]/;
   let count = 0;
-  for (const name of ["STARTER.BAS", "PROOF.BAS", "QBARRAGE.BAS"]) {
+  for (const name of ["STARTER.BAS", "steps/STEP4.BAS", "PROOF.BAS", "QBARRAGE.BAS"]) {
     const printed = [], typed = [];
     for (const l of fs.readFileSync(name, "utf8").replace(/\r/g, "").split("\n")) {
       let quoted = false;
@@ -154,14 +155,44 @@ async function printOnlyRoute() {
   check(770 + row + 1 === 812, `first differing row is ${770 + row + 1}, want 812`);
 }
 
+// The proofreader inside the magazine page: run its script on a bare stand-in
+// for the page, paste every program, then one with a mistake.
+async function magazineScript() {
+  const html = fs.readFileSync("listing/qbarrage-magazine.html", "utf8");
+  const [, script] = html.match(/<script>([\s\S]*)<\/script>/);
+  const parts = {};
+  for (const id of ["proofInput", "proofOut", "progSel", "fullInput", "fullOut"]) {
+    check(html.includes(`id="${id}"`), `the page has no ${id}`);
+    parts[id] = { value: "", textContent: "", innerHTML: "" };
+  }
+  parts.proofInput.value = '10 PRINT "SYSOP READY"';
+  const page = vm.createContext({ document: { getElementById: (id) => parts[id] } });
+  vm.runInContext(script, page);
+  check(parts.proofOut.innerHTML.includes("<strong>F45</strong>"), `sample line shows ${parts.proofOut.innerHTML}`);
+  const names = [...html.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+  check(names.length === 7, `${names.length} programs to choose from`);
+  const paste = (name, text) => {
+    parts.progSel.value = name;
+    parts.fullInput.value = text;
+    vm.runInContext("checkWholeFile()", page);
+    return parts.fullOut.textContent;
+  };
+  for (const name of names) {
+    const lines = fs.readFileSync(name.startsWith("STEP") ? `steps/${name}` : name, "utf8").replace(/\r/g, "").split("\n");
+    for (const eol of ["\n", "\r\n", "\r"]) check(paste(name, lines.join(eol)).startsWith("PASS"), `page rejects ${name}: ${parts.fullOut.textContent.slice(0, 200)}`);
+    const said = paste(name, drop(lines, 60).join("\n"));
+    check(said.startsWith("MISMATCH") && /\b60\b/.test(said), `page on ${name} without line 60: ${said.slice(0, 300)}`);
+  }
+}
+
 try {
-  const results = await Promise.allSettled([...cases.map(runCase), cleanCase(), printOnlyRoute(), droppedSpaces()]);
+  const results = await Promise.allSettled([...cases.map(runCase), cleanCase(), printOnlyRoute(), magazineScript(), droppedSpaces()]);
   const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);
   if (failed.length > 0) {
     console.error("PROOF GUIDE TESTS FAIL:\n" + failed.join("\n"));
     process.exitCode = 1;
   } else {
-    console.log(`PROOF GUIDE TESTS PASS (${cases.length} planted mistakes with LF and CRLF, clean listing, print-only route, ${results.at(-1).value} dropped spaces)`);
+    console.log(`PROOF GUIDE TESTS PASS (${cases.length} planted mistakes with LF and CRLF, clean listing, print-only route, the magazine's own proofreader, ${results.at(-1).value} dropped spaces)`);
   }
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

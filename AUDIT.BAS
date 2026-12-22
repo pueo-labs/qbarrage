@@ -5,7 +5,7 @@ OPTION _EXPLICIT
 ' Enforces: QB64-PE BASIC only, no external library declarations,
 ' no external $INCLUDE, no C/C++/shared-lib references, sockets
 ' restricted to NETPLAY.BAS, clean-room terms, and <= 72 chars/line
-' in QBARRAGE.BAS, PROOF.BAS and STARTER.BAS.
+' in QBARRAGE.BAS, PROOF.BAS, STARTER.BAS and the steps.
 
 DIM SHARED gViolations AS LONG
 DIM SHARED gFilesChecked AS LONG
@@ -289,7 +289,7 @@ SUB AuditBasicFile (fullPath AS STRING, relPath AS STRING, baseUpper AS STRING)
     DIM extDylib AS STRING: extDylib = "." + "DYLIB"
 
     DIM checkWidth AS INTEGER
-    checkWidth = (baseUpper = "QBARRAGE.BAS" OR baseUpper = "PROOF.BAS" OR baseUpper = "STARTER.BAS")
+    checkWidth = (baseUpper = "QBARRAGE.BAS" OR baseUpper = "PROOF.BAS" OR baseUpper = "STARTER.BAS" OR LEFT$(baseUpper, 4) = "STEP")
 
     DO WHILE NOT EOF(fh)
         LINE INPUT #fh, rawLine

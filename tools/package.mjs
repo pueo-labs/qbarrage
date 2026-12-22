@@ -41,11 +41,16 @@ these (Debian and Ubuntu names; the last one is only for netplay):
     libasound2t64 libcurl4t64`,
 }[osName];
 
+const start = win
+  ? `Extract the whole zip file first. Then double-click qbarrage.exe.`
+  : `Open a terminal in this folder and type:
+    ./qbarrage`;
+
 const guide = `QBARRAGE
 Two rival sysops, two rooftops, and a crate of dead floppies.
 
 PLAY
-    ${dot}qbarrage${exe}
+${start}
 Press Enter to start against the computer. On your turn type an angle, Tab,
 a power, and Space to throw. Or drag with the mouse. H shows all the keys.
 On the title screen: 1 to 4 pick the opponent, P the color, F less motion,
@@ -58,8 +63,9 @@ THE OTHER PROGRAMS
 
 READ IT, CHANGE IT, TYPE IT
 The source of every program is in this folder, and qbarrage-magazine.html is
-the printable listing. The compiler is QB64 Phoenix Edition:
-https://qb64phoenix.com
+the printable listing with a proofreader in it; open it in a browser. The
+steps folder has the four add-ons for the starter. The compiler is QB64 Phoenix
+Edition: https://qb64phoenix.com
 
 IF IT DOES NOT START
 ${trouble}
@@ -81,6 +87,7 @@ for (const p of programs) {
   fs.chmodSync(path.join(stage, p + exe), 0o755);
   fs.copyFileSync(path.join(root, `${p.toUpperCase()}.BAS`), path.join(stage, `${p.toUpperCase()}.BAS`));
 }
+fs.cpSync(path.join(root, "steps"), path.join(stage, "steps"), { recursive: true });
 for (const f of ["qbarrage-magazine.html", "STARTER.chk", "PROOF.chk", "QBARRAGE.chk"]) fs.copyFileSync(path.join(root, "listing", f), path.join(stage, f));
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(stage, "LICENSE"));
 fs.cpSync(path.join(compiler, "licenses"), path.join(stage, "licenses"), { recursive: true });
