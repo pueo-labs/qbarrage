@@ -54,7 +54,10 @@ FUNCTION IsWordChar% (a AS LONG)
     IF (a >= 65 AND a <= 90) OR (a >= 48 AND a <= 57) THEN
         IsWordChar% = -1: EXIT FUNCTION
     END IF
-    IF a = 36 OR a = 37 OR a = 38 OR a = 33 OR a = 35 THEN
+    IF (a >= 35 AND a <= 38) OR a = 33 THEN
+        IsWordChar% = -1: EXIT FUNCTION
+    END IF
+    IF a = 95 OR a = 46 THEN ' _DELAY .5
         IsWordChar% = -1: EXIT FUNCTION
     END IF
     IsWordChar% = 0

@@ -20,6 +20,10 @@ TestSeedReplay
 TestOpponents
 TestSettings
 TestSeedTyping
+TestNumbers
+TestPayloads
+TestFreshRound
+TestMatchLog
 IF _COMMANDCOUNT > 0 THEN Pictures COMMAND$(1)
 
 _DEST _CONSOLE
@@ -29,6 +33,7 @@ PRINT "GAME TESTS PASS (real QBARRAGE.BAS routines)"
 SYSTEM 0
 
 DiskTrouble:
+diskBad = -1
 RESUME NEXT
 
 ' === DRIVER ROUTINES ===
@@ -217,6 +222,137 @@ SUB TestSeedTyping
     seedOn = -1: seedBuf = "": TypeKeys CHR$(13)
     Check matchSeed = 31415 AND seedOn = 0, "empty keeps the old seed"
     Say "seed typing: edit, accept, cancel, refuse zero"
+END SUB
+
+FUNCTION Typed% (which AS INTEGER, digits AS STRING)
+    ' The value on screen after typing these digits in one turn
+    DIM i AS INTEGER
+    curP = 1: aimField = which: numBuf = "": pAng(1) = 77: pPwr(1) = 77
+    FOR i = 1 TO LEN(digits): TypeDigit MID$(digits, i, 1): NEXT i
+    IF which = 0 THEN Typed% = pAng(1) ELSE Typed% = pPwr(1)
+END FUNCTION
+
+SUB TestNumbers
+    DIM v AS INTEGER
+    FOR v = 1 TO 100
+        IF v <= 89 THEN Check Typed%(0, _TRIM$(STR$(v))) = v, "type angle" + STR$(v)
+        Check Typed%(1, _TRIM$(STR$(v))) = v, "type power" + STR$(v)
+    NEXT v
+    Check Typed%(0, "4530") = 30 AND Typed%(1, "5530") = 30, "retype a number"
+    Check Typed%(1, "10045") = 45 AND Typed%(0, "8912") = 12, "retype after the top"
+    Check Typed%(0, "90") = 89 AND Typed%(1, "150") = 100, "too big stops at the top"
+    Say "numbers: every angle and power, retyped and too big"
+END SUB
+
+SUB Fly
+    DIM guard AS LONG
+    DO WHILE gameState = 2 AND guard < 5000
+        guard = guard + 1: Tick: StepFlight
+    LOOP
+END SUB
+
+SUB TestPayloads
+    DIM i AS INTEGER, n AS INTEGER, vx AS DOUBLE, vy AS DOUBLE, t AS DOUBLE
+    DIM a AS DOUBLE, b AS DOUBLE, was AS INTEGER
+    aiTier = 0: arsenalOn = -1: calmOn = 0
+
+    ' ZIP: the first contact bounces with 0.72 of the speed, one axis flips
+    FOR i = 1 TO 12
+        matchSeed = 900 + i: StartMatch: curP = 1
+        LaunchFloppy 1, 40 + i * 3, 55 + i * 2, 4
+        Check pZip(1) = 0 AND shotBnc(1) = 1, "ZIP is used up"
+        DO WHILE gameState = 2 AND shotBnc(1) = 1 AND shotAct(1)
+            vx = shotVx0(1): vy = shotVy0(1): t = shotT(1) + DT
+            Tick: StepFlight
+        LOOP
+        IF shotAct(1) AND shotBnc(1) = 0 THEN
+            n = n + 1
+            vx = (vx + wind * t) * 0.72#: vy = (vy - GRAV * t) * 0.72#
+            a = shotVx0(1): b = shotVy0(1)
+            Check ABS(ABS(a) - ABS(vx)) < .000001 AND ABS(ABS(b) - ABS(vy)) < .000001, "ZIP keeps 0.72"
+            Check (a * vx < 0) <> (b * vy < 0), "ZIP flips one axis"
+            Check statCraters = 0, "no crater at the bounce"
+        END IF
+        Fly
+        Check gameState <> 2, "ZIP lands"
+    NEXT i
+    Check n >= 6, "ZIP bounced" + STR$(n) + " of 12"
+
+    ' RAID: three disks 4 degrees apart. 1.44M: radius 18
+    StartMatch: curP = 1
+    LaunchFloppy 1, 50, 60, 3
+    Check shotAct(1) AND shotAct(2) AND shotAct(3) AND pRaid(1) = 0, "RAID throws three"
+    FOR i = 1 TO 3
+        a = ATN(shotVy0(i) / shotVx0(i)) * 180 / PI
+        Check ABS(a - (46 + (i - 1) * 4)) < .0001 AND shotR(i) = 8, "RAID angle" + STR$(i)
+    NEXT i
+    Fly
+    StartMatch: curP = 1: was = pHeavy(1)
+    LaunchFloppy 1, 50, 60, 2
+    Check shotR(1) = 18 AND pHeavy(1) = was - 1, "1.44M"
+    Fly
+
+    ' A burst that hits both rooftops scores for the thrower, in any order
+    FOR i = 0 TO 1
+        StartMatch: curP = 1: hitP = 0
+        RecordImpactTelemetry pX(1 + i), pY(1 + i) + 8, 1 + i, 8
+        RecordImpactTelemetry pX(2 - i), pY(2 - i) + 8, 2 - i, 8
+        Check hitP = 2 AND statDirect(1) = 1, "double hit, order" + STR$(i)
+    NEXT i
+
+    ' The computer uses its special disks
+    aiTier = 2: n = 0
+    FOR i = 1 TO 6
+        matchSeed = 40 + i: StartMatch
+        t = PlayRound%(i, 9)
+        n = n + 4 - pHeavy(2) - pZip(2) - pRaid(2)
+        Check pHeavy(2) >= 0 AND pZip(2) >= 0 AND pRaid(2) >= 0, "stock"
+    NEXT i
+    Check n >= 4, "the computer threw special disks:" + STR$(n)
+    arsenalOn = 0
+    Say "payloads: ZIP bounce, RAID, 1.44M, double hits, computer's choice"
+END SUB
+
+SUB TestFreshRound
+    ' Nothing of the title demo or the last round is left in a new one
+    DIM i AS INTEGER, a AS STRING
+    gameState = 0: calmOn = 0
+    LaunchFloppy 1, 60, 70, 1
+    FOR i = 1 TO 30: AdvanceShots: NEXT i
+    Check shotAct(1), "demo floppy is in the air"
+    SpawnBoom 300, 200, 12
+    matchSeed = 4242: StartMatch
+    Check shotAct(1) = 0 AND trN(1) = 0, "no demo floppy in round 1"
+    Check boomT = 0 AND waveR = 0 AND shakeT = 0 AND hitStop = 0, "no old blast"
+    calmOn = -1
+    FOR i = 1 TO 48: spLife(i) = 0: NEXT i
+    SpawnSparks 300, 200, 16: SpawnBoom 300, 200, 12
+    FOR i = 1 TO 48: Check spLife(i) = 0, "calm: no sparks": NEXT i
+    Check shakeT = 0 AND boomT = 0, "calm: no shake or flash"
+    calmOn = 0
+    Say "fresh round: no leftovers; reduced motion has no sparks or blasts"
+END SUB
+
+SUB TestMatchLog
+    DIM fn AS STRING, fh AS LONG, l AS STRING, i AS INTEGER, n AS INTEGER
+    aiTier = 0: matchSeed = 99123: StartMatch
+    fn = _STARTDIR$ + "qbarrage-match-99123.txt"
+    IF _FILEEXISTS(fn) THEN KILL fn
+    FOR i = 1 TO 100: LaunchFloppy 1, 45, 1, 1: NEXT i
+    SaveMatchLog
+    Check INSTR(statusMsg, "SAVED") > 0 AND _FILEEXISTS(fn), "log saved"
+    fh = FREEFILE
+    OPEN fn FOR INPUT AS #fh
+    DO WHILE NOT EOF(fh): LINE INPUT #fh, l: n = n + 1: LOOP
+    CLOSE #fh
+    KILL fn
+    Check n = 99 AND INSTR(l, "LATER THROWS: 4") > 0, "a full log says so: " + l
+    MKDIR fn
+    SaveMatchLog
+    RMDIR fn
+    Check INSTR(statusMsg, "COULD NOT SAVE") > 0, "a failed save says so"
+    ClearShots
+    Say "match log: saved, full, and not writable"
 END SUB
 
 SUB Pictures (folder AS STRING)

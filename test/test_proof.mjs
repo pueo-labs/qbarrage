@@ -28,6 +28,29 @@ function check(cond, label) {
   if (!cond) throw new Error(label);
 }
 
+// Every space whose loss joins two names must change the code of its line,
+// above all before names that start with an underscore (IF _KEYDOWN).
+async function droppedSpaces() {
+  const joins = /[A-Za-z0-9_.$%&!#]/;
+  let count = 0;
+  for (const name of ["STARTER.BAS", "PROOF.BAS", "QBARRAGE.BAS"]) {
+    const printed = [], typed = [];
+    for (const l of fs.readFileSync(name, "utf8").replace(/\r/g, "").split("\n")) {
+      let quoted = false;
+      for (let i = 1; i < l.length - 1; i++) {
+        if (l[i] === '"') quoted = !quoted;
+        if (quoted || l[i] !== " " || !joins.test(l[i - 1]) || !joins.test(l[i + 1])) continue;
+        printed.push(l);
+        typed.push(l.slice(0, i) + l.slice(i + 1));
+      }
+    }
+    const [a, b] = await Promise.all([sheetFor(printed), sheetFor(typed)]);
+    printed.forEach((l, i) => check(a[i] !== b[i], `${name}: a dropped space goes unnoticed: ${typed[i]}`));
+    count += printed.length;
+  }
+  return count;
+}
+
 let fileNo = 0;
 function write(text) {
   const p = path.join(dir, `t${++fileNo}.txt`);
@@ -42,6 +65,18 @@ const repeats = ["CLS", "X = 1", "PRINT", "PRINT", "PRINT", "Y = 2", "Z = 3", "W
 const drop = (src, line, count = 1) => src.filter((_, i) => i < line - 1 || i >= line - 1 + count);
 const insert = (src, line, text) => [...src.slice(0, line - 1), text, ...src.slice(line - 1)];
 const change = (src, line, text) => src.map((l, i) => (i === line - 1 ? text : l));
+
+// Seven typed mistakes, one of three equal lines dropped, then one more typo:
+// the two-line hint jumps past the limit of eight.
+function manyHints() {
+  const printed = Array.from({ length: 80 }, (_, i) => `V${i} = ${i * 7}`);
+  printed.splice(60, 0, "PRINT", "PRINT", "PRINT");
+  let typed = [...printed];
+  for (let i = 0; i < 7; i++) typed[i * 8 + 1] += "1";
+  typed[75] += "1";
+  typed = drop(typed, 61);
+  return [printed, typed];
+}
 
 const cases = [
   ["single typo", listing, change(listing, 300, listing[299] + "9"), ["RETYPE: your row 300, printed line 300 (page 6 row 25)."]],
@@ -63,6 +98,10 @@ const cases = [
   ["competing readings", ["A = 1", ...Array(6).fill("PRINT")], Array(6).fill("PRINT"),
     ["UNCLEAR: repeated codes allow 2 readings near row 1.", "  Compare printed line 1 (page 1 row 1) by eye."]],
   ["nothing in common", listing.slice(0, 200), listing.slice(400, 600).map((l) => l + "Q"), ["LOST: nothing lines up from printed line 1 (page 1 row 1)."]],
+  ["seven typos, then a two-line hint", ...manyHints(), [
+    ...Array.from({ length: 7 }, (_, i) => `RETYPE: your row ${i * 8 + 2}, printed line ${i * 8 + 2} (page 1 row ${i * 8 + 2}).`),
+    "MISSING: 1 of printed lines 61-63 (page 2 row 6).", "  Their codes repeat, so compare them all by eye.", "MORE: fix these first, then check again.",
+  ]],
 ];
 
 async function sheetFor(src) {
@@ -116,13 +155,13 @@ async function printOnlyRoute() {
 }
 
 try {
-  const results = await Promise.allSettled([...cases.map(runCase), cleanCase(), printOnlyRoute()]);
+  const results = await Promise.allSettled([...cases.map(runCase), cleanCase(), printOnlyRoute(), droppedSpaces()]);
   const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);
   if (failed.length > 0) {
     console.error("PROOF GUIDE TESTS FAIL:\n" + failed.join("\n"));
     process.exitCode = 1;
   } else {
-    console.log(`PROOF GUIDE TESTS PASS (${cases.length} planted mistakes with LF and CRLF, clean listing, print-only route)`);
+    console.log(`PROOF GUIDE TESTS PASS (${cases.length} planted mistakes with LF and CRLF, clean listing, print-only route, ${results.at(-1).value} dropped spaces)`);
   }
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

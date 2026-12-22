@@ -25,7 +25,7 @@ export function recoveryGuide(typed, printed, pageLen = 55) {
       i++; j++; run++;
       continue;
     }
-    if (out.length === MAXHINTS) {
+    if (out.length >= MAXHINTS) {
       out.push("MORE: fix these first, then check again.");
       break;
     }

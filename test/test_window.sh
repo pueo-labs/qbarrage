@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Plays the real game window with real key presses and a mouse drag on a
+# virtual screen, then checks what the game wrote to disk.
+# Usage: test_window.sh path/to/qbarrage path/to/starter
+# Needs Xvfb and xdotool, so it runs on Linux only.
+set -euo pipefail
+GAME="$(realpath "$1")"; STARTER="$(realpath "$2")"
+WORK="$(mktemp -d)"; XPID=""; PID=""
+finish() {
+    [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
+    [ -n "$XPID" ] && kill "$XPID" 2>/dev/null || true
+    rm -rf "$WORK"
+}
+trap finish EXIT
+fail() { echo "WINDOW TESTS FAIL: $1" >&2; tail -n 5 "$WORK"/*.err >&2 || true; exit 1; }
+until_true() { # seconds, description, command...
+    local end=$((SECONDS + $1)) what="$2"; shift 2
+    until "$@" 2>/dev/null; do [ $SECONDS -lt $end ] || fail "timeout: $what"; sleep 0.1; done
+}
+keys() { local k; for k in "$@"; do xdotool key --delay 50 "$k"; sleep 0.08; done; }
+open_window() { # title
+    until_true 20 "window $1" xdotool search --name "$1"
+    WIN="$(xdotool search --name "$1" | tail -n 1)"
+    sleep 1; xdotool windowfocus "$WIN"; sleep 0.3
+}
+
+exec 3<> "$WORK/display"
+Xvfb -displayfd 3 -screen 0 800x600x24 2>"$WORK/x.err" & XPID=$!
+until_true 10 "virtual screen" test -s "$WORK/display"
+DISPLAY=":$(tr -d '\n' < "$WORK/display")"; export DISPLAY LIBGL_ALWAYS_SOFTWARE=1
+
+# The settings file belongs next to the program, so run a private copy
+cp "$GAME" "$WORK/qbarrage"; cp "$STARTER" "$WORK/starter"; cd "$WORK"
+CFG="$WORK/qbarrage.cfg"
+./qbarrage --mute 2>game.err & PID=$!
+open_window "rooftop floppy duel"
+keys e 3 1 4 1 5 Return 1 f p
+until_true 5 "settings saved" grep -qx "amber=1" "$CFG"
+grep -qx "calm=1" "$CFG" && grep -qx "opponent=0" "$CFG" || fail "settings: $(tr '\n' ' ' < "$CFG")"
+echo "[ok] keys reach the title screen; choices are saved at once"
+
+# One long throw by mouse, then every player drops a floppy on their own roof.
+# Drops cost the thrower the round, so five rounds end 2 to 3.
+keys Return; sleep 0.5
+# The help box stops the game and takes the keys; Esc only closes the box
+keys h space 9 Escape
+eval "$(xdotool getwindowgeometry --shell "$WIN")"
+# A right click cancels a drag even if the hand still moves
+xdotool mousemove $((X + 200)) $((Y + 200)) mousedown 1; sleep 0.2
+xdotool click 3; sleep 0.2; xdotool mousemove $((X + 240)) $((Y + 90)); sleep 0.2
+xdotool mouseup 1; sleep 0.3
+# Type 45, change your mind, type 30 and throw. Player 2 throws by mouse.
+keys 4 5 3 0 Tab 1 0 0 space; sleep 6
+xdotool mousemove $((X + 400)) $((Y + 200)) mousedown 1; sleep 0.2
+xdotool mousemove $((X + 330)) $((Y + 40)); sleep 0.2; xdotool mouseup 1; sleep 0.5
+LOG="$WORK/qbarrage-match-31415.txt"
+for _ in $(seq 60); do
+    keys 1 Tab 1 space; sleep 0.6; keys l
+    [ -s "$LOG" ] && break
+done
+[ -s "$LOG" ] || fail "no match log after 60 tries"
+cat "$LOG"
+head -n 1 "$LOG" | grep -q "SEED=31415" || fail "typed seed is not in the log"
+grep -Eq "FINAL SCORE P1=(3 P2=[0-2]|[0-2] P2=3)" "$LOG" || fail "final score"
+sed -n 3p "$LOG" | grep -q "^R1 P1 ANG=30 PWR=100 " || fail "first throw: help, cancelled drag or retyped number"
+sed -n 4p "$LOG" | grep -q "^R1 P2 " || fail "second throw missing"
+sed -n 4p "$LOG" | grep -q "ANG=1 PWR=1 \|ANG=45 PWR=55 " && fail "the mouse drag did not throw"
+grep -q "ANG=1 PWR=1 " "$LOG" || fail "typed angle and power are not in the log"
+echo "[ok] a whole match by mouse and keyboard, saved with its seed and score"
+
+keys Escape; sleep 0.3; keys Escape
+until_true 5 "Esc leaves the game" bash -c "! kill -0 $PID"
+wait "$PID" || fail "exit code $?"
+PID=""
+echo "[ok] Esc returns to the title and then quits cleanly"
+
+./starter 2>starter.err & PID=$!
+open_window "qbarrage starter"
+keys 5 5 Return 7 5 Return; sleep 4
+kill -0 "$PID" || fail "the starter stopped"
+kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
+echo "WINDOW TESTS PASS"

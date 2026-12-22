@@ -1,6 +1,6 @@
 # Math
 
-Two pieces of math hold qbarrage together: the flight of a floppy through wind and gravity, and the proof codes that let a person type 400 lines of BASIC without a silent typo. Both are specified here with proofs. Tags: **[derived]** proven on this page; **[design]** a chosen constant, adjustable; **[source]** linked documentation.
+Two pieces of math hold qbarrage together: the flight of a floppy through wind and gravity, and the proof codes that let a person type 2,000 lines of BASIC without a silent typo. Both are specified here with proofs. Tags: **[derived]** proven on this page; **[design]** a chosen constant, adjustable; **[source]** linked documentation.
 
 ## Part 1: ballistics
 
@@ -102,7 +102,7 @@ Whenever both numerator `N = dx sin(theta) - dy cos(theta) > 0` and denominator 
     v = (dy + (1/2) g t^2) / (t sin(theta))
     p = 100 v / v_max
 
-The built-in opponent starts from the wind-optimal angle of Section 1.4, searches lofted angles up to 80 degrees if a building blocks the path (and checks that `1 <= p <= 100`), then adds a turn-decaying perturbation **[design]**:
+The built-in opponent starts from the wind-optimal angle of Section 1.4, searches lofted angles up to 82 degrees if a building blocks the path (and checks that `10 <= p <= 100`), then adds a turn-decaying perturbation **[design]**:
 
     err_k = err_0 * decay^k
 
@@ -147,7 +147,7 @@ A score between 0 and 1 with mean `m` has variance at most `m (1 - m)`, so this 
 The QB64-PE editor reformats keyword case and spacing, so codes are computed on a normalized line:
 
 1. Outside string literals, letters are folded to upper case.
-2. Outside string literals, spaces are removed, except that a single space is kept between two characters that are both letters, digits or one of the type-suffix characters `$ % & ! #`. This keeps `PRINT A` distinct from `PRINTA`, which BASIC reads as a different name.
+2. Outside string literals, spaces are removed, except that a single space is kept between two characters that are both letters, digits an underscore, a period or one of the type-suffix characters `$ % & ! #`. This keeps `PRINT A` distinct from `PRINTA`, and `IF _KEYDOWN` from `IF_KEYDOWN`, which BASIC reads as different names. Spaces next to other characters, such as in `IF (` or before a closing ` _`, may be left out: the compiler accepts both forms.
 3. Inside string literals nothing changes.
 
 Let the normalized line be the character codes c_1, ..., c_n with n <= 250 (listing lines are capped at 72 characters, so this always holds).
@@ -161,6 +161,8 @@ Let the normalized line be the character codes c_1, ..., c_n with n <= 250 (list
 251 is prime, and every printable ASCII code lies in 32..126.
 
 ### 2.3 What it always catches **[derived]**
+
+This holds for mistakes in the normalized line of 2.1. A space that 2.1 ignores is not a mistake: the compiler ignores it too.
 
 1. **Any single wrong character.** Changing c_i to c_i' changes C by i (c_i' - c_i) mod 251. Here 1 <= i <= 250 and 1 <= |c_i' - c_i| <= 94, so neither factor is divisible by the prime 251 and neither is the product. C changes.
 2. **Any swap of two different characters at distance d < 251.** Swapping c_i and c_j with j = i + d changes C by i c_j + j c_i - i c_i - j c_j = d (c_i - c_j), again a product of two factors not divisible by 251. Adjacent transpositions, the most common typing error, are the case d = 1.
