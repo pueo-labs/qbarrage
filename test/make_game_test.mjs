@@ -35,3 +35,7 @@ join("steps/STEP4.BAS", ...starter, "test_steps.bas", hurry, (t) =>
   cut(cut(t, "' @next city\n").join("cityNo = cityNo + 1\n"), "' @more tests\n").join(read("test/steps_driver.bas"))
     .replace("STARTER TESTS PASS (real STARTER.BAS:", "STEPS TESTS PASS (real STEP4.BAS:")
 );
+// The cover-disk game: its rules, script and saving, with a bot in both chairs
+join("NOCARRIER.BAS", "\n' === MAIN ===\n", "\n' === ROUTINES ===\n", "test/nocarrier_driver.bas", "test_nocarrier.bas", (t) =>
+  cut(t, "$RESIZE:STRETCH\n").join("")
+);

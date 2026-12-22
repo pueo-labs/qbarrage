@@ -59,13 +59,15 @@ Invoke-CompileAll @(
     @("steps\STEP3.BAS", "build\step3.exe"),
     @("steps\STEP4.BAS", "build\step4.exe"),
     @("QBARRAGE.BAS", "build\qbarrage.exe"),
+    @("NOCARRIER.BAS", "build\nocarrier.exe"),
     @("NETPLAY.BAS", "build\netplay.exe"),
     @("test\test_ballistics.bas", "build\test_ballistics.exe"),
     @("test\test_ai.bas", "build\test_ai.exe"),
     @("test\test_collision.bas", "build\test_collision.exe"),
     @("build\test_game.bas", "build\test_game.exe"),
     @("build\test_starter.bas", "build\test_starter.exe"),
-    @("build\test_steps.bas", "build\test_steps.exe")
+    @("build\test_steps.bas", "build\test_steps.exe"),
+    @("build\test_nocarrier.bas", "build\test_nocarrier.exe")
 )
 
 Write-Host "=== Wave 1: Language-rule auditor ==="
@@ -94,6 +96,11 @@ Invoke-Check "$RootDir\build\test_collision.exe"
 Invoke-Check "$RootDir\build\test_game.exe"
 Invoke-Check "$RootDir\build\test_starter.exe"
 Invoke-Check "$RootDir\build\test_steps.exe"
+
+# Runs in build\ because it writes and damages a save file of its own
+Write-Host "=== Wave 22: NO CARRIER, every fight and whole nights ==="
+Push-Location "$RootDir\build"
+try { Invoke-Check "$RootDir\build\test_nocarrier.exe" } finally { Pop-Location }
 
 Write-Host "=== Wave 4: Magazine listing typesetter ==="
 Invoke-Check node @("$RootDir\tools\typeset\typeset.mjs", "--verify", $Proof)

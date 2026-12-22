@@ -435,7 +435,8 @@ async function testRealBotVsTelnetMatch() {
 
 async function testExampleAgentVsServerAiAndKeepAlive() {
   const port = 41994;
-  const logFile = path.join(os.tmpdir(), `qbarrage-test-${Date.now()}.log`);
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "qbarrage-log-"));
+  const logFile = path.join(logDir, "match.log");
   const srv = await startServer([
     "--serve", String(port),
     "--seed", "1337",
@@ -487,7 +488,7 @@ async function testExampleAgentVsServerAiAndKeepAlive() {
     console.log("[ok] reference JS agent vs --vs-ai, --keep-alive reset, and --log transcript passed");
   } finally {
     srv.proc.kill();
-    try { fs.unlinkSync(logFile); } catch {}
+    fs.rmSync(logDir, { recursive: true, force: true });
   }
 }
 
@@ -739,13 +740,62 @@ async function testNameLeavesWithPlayer() {
 
 async function testLongBurst() {
   await withServer(41988, ["--seat-wait", "30"], async (join) => {
-    const c = await join("");
-    await c.waitFor((l) => l.startsWith("INFO PLAY"), "greeting");
+    const c = await join("PLAY", { wait: "SEAT 1" });
     c.sendRaw(("x".repeat(3000) + "\n").repeat(6) + "PING\n");
     await c.waitFor((l) => l === "PONG", "the end of an 18 KB burst is still read");
     check(c.all.filter((l) => l === "ERR line exceeds 120 bytes").length === 6, "each long line is answered once");
   });
   console.log("[ok] a burst larger than one read loses nothing");
+}
+
+async function testWebPageIsNotAPlayer() {
+  await withServer(41971, ["--seat-wait", "30"], async (join) => {
+    const web = await join("");
+    web.sendRaw("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n\r\n\nPLAY\nSAY hello from a page\n");
+    await web.until(() => web.closed, "a web request is closed");
+    check(web.all.includes("BYE this is not a web server") && !web.all.some((l) => l.startsWith("SEAT")), `no seat for a web page: ${web.all}`);
+    const long = await join("");
+    long.sendRaw("POST /" + "a".repeat(200) + " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n\nPLAY\nSAY hello from a page\n");
+    await long.until(() => long.closed, "a long web address is closed too");
+    check(!long.all.some((l) => l.startsWith("SEAT")), `no seat for a long address: ${long.all}`);
+    const p1 = await join("PLAY", { wait: "SEAT 1" });
+    check(!p1.all.some((l) => l.startsWith("SAY")), "nothing it said is kept");
+  });
+  console.log("[ok] a web page cannot take a seat through the browser");
+}
+
+async function testFloodIsClosed() {
+  await withServer(41972, ["--seat-wait", "30"], async (join) => {
+    const p1 = await join("PLAY", { wait: "SEAT 1" });
+    const f = await join("");
+    f.sendRaw("\n".repeat(20000));
+    await f.until(() => f.closed, "a flood is closed");
+    check(f.all.filter((l) => l.startsWith("ERR")).length <= 900, "and not answered line by line");
+    p1.sendRaw("PING\n");
+    await p1.waitFor((l) => l === "PONG", "the other player is still served");
+  });
+  console.log("[ok] a flood of lines closes that connection only");
+}
+
+async function testAbsentPlayers() {
+  await withServer(41991, ["--turn-timeout", "1", "--keep-alive"], async (join) => {
+    const p1 = await join("PLAY", { wait: "SEAT 1" });
+    const p2 = await join("PLAY", { wait: "SEAT 2" });
+    await p1.waitFor((l) => l === "BYE player 1 is away", "three forfeits end the match", 15000);
+    await p2.until(() => p2.closed, "both seats are freed");
+    check(p2.all.filter((l) => l === "INFO P1 FORFEITED TURN (TIMEOUT)").length === 3, "after exactly three");
+    await join("PLAY", { wait: "SEAT 1" });
+  });
+  await withServer(41979, ["--lobby-wait", "1", "--seat-wait", "2"], async (join) => {
+    const quiet = await join("");
+    const seated = await quiet.waitFor((l) => l === "SEAT 1", "silence takes a seat").then(() => Date.now());
+    await quiet.waitFor((l) => l.startsWith("BYE nobody came"), "and is let go later");
+    check(Date.now() - seated > 700, "the wait starts with the seat, not the connection");
+    const p = await join("PLAY", { wait: "SEAT 1" });
+    await p.waitFor((l) => l.startsWith("BYE nobody came"), "a seat is not kept forever");
+    await join("PLAY", { wait: "SEAT 1" });
+  });
+  console.log("[ok] absent players: three forfeits end a match, an endless wait frees the seat");
 }
 
 async function main() {
@@ -769,6 +819,9 @@ async function main() {
     testMatchEndWatcher(),
     testNameLeavesWithPlayer(),
     testLongBurst(),
+    testWebPageIsNotAPlayer(),
+    testFloodIsClosed(),
+    testAbsentPlayers(),
   ]);
   const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);
   if (failed.length > 0) throw new Error(failed.join("\n"));

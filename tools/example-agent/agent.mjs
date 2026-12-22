@@ -112,6 +112,9 @@ const sock = net.createConnection({ host: HOST, port: PORT }, () => {
   sock.write(`NAME ${AGENT_NAME}\n`);
 });
 
+// Text from the network never reaches the terminal as control characters
+const plain = (s) => s.replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
+
 let buf = "";
 sock.on("data", (chunk) => {
   buf += chunk.toString("latin1");
@@ -121,6 +124,10 @@ sock.on("data", (chunk) => {
     const line = buf.slice(0, idx).replace(/\r$/, "");
     buf = buf.slice(idx + 1);
     handleLine(line);
+  }
+  if (buf.length > 4096) {
+    console.error("[agent] the server sent a line that never ends");
+    process.exit(1);
   }
 });
 
@@ -157,7 +164,7 @@ function handleLine(line) {
   } else if (cmd === "TURN" || cmd === "SHOT") {
     pending = "";
   } else if (cmd === "ERR") {
-    console.log(`[agent] server: ${line}`);
+    console.log(`[agent] server: ${plain(line)}`);
     // Without a retry, one refused throw would cost the whole turn
     if (pending && tries < 4) {
       const again = pending;
@@ -168,9 +175,9 @@ function handleLine(line) {
       }, 1100);
     }
   } else if (cmd === "SCORE") {
-    console.log(`[agent] score ${parts[1]} - ${parts[2]}`);
+    console.log(`[agent] score ${plain(`${parts[1]} - ${parts[2]}`)}`);
   } else if (cmd === "BYE") {
-    console.log(`[agent] server closed: ${line}`);
+    console.log(`[agent] server closed: ${plain(line)}`);
     sock.end();
   }
 }

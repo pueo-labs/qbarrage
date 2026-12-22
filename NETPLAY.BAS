@@ -15,6 +15,7 @@ CONST GRAV = 200.0#, VMAX = 357.7708763999664#
 CONST DT = 1.0# / 60.0#, PI = 3.141592653589793#
 CONST MAXWIND = 60, CRATER_R = 12, MAXLINE = 120
 CONST MAXSLOTS = 8
+CONST FLOODLINES = 300, MAXFORFEIT = 3
 CONST MAXPART = 24, PARTTIME = 0.25#
 
 ' Slot roles. A new connection is PENDING until it asks for a role or its
@@ -68,6 +69,8 @@ DIM SHARED slotAddr(1 TO MAXSLOTS) AS STRING
 DIM SHARED slotCmdSec(1 TO MAXSLOTS) AS LONG
 DIM SHARED slotCmdCnt(1 TO MAXSLOTS) AS INTEGER
 DIM SHARED slotSince(1 TO MAXSLOTS) AS DOUBLE
+DIM SHARED slotLnSec(1 TO MAXSLOTS) AS LONG, slotLnCnt(1 TO MAXSLOTS) AS INTEGER
+DIM SHARED idleTurns(1 TO 2) AS INTEGER, lobbyWait AS DOUBLE
 DIM SHARED slotRest(1 TO MAXSLOTS) AS STRING ' received, not yet handled
 DIM SHARED partH(1 TO MAXPART) AS LONG, partT(1 TO MAXPART) AS DOUBLE
 DIM SHARED logErr AS INTEGER ' set by the LogTrouble trap
@@ -92,7 +95,7 @@ DIM policy AS INTEGER, botTier AS INTEGER, benchRounds AS INTEGER
 DIM benchT1 AS INTEGER, benchT2 AS INTEGER
 mode = "help": portNum = 4000: policy = POL_LOOPBACK
 winScore = 3: turnTimeout = 60.0#: vsAiTier = 0: botTier = 2
-keepAlive = 0: logPath = "": ansiMode = 0: seatWait = 3.0#
+keepAlive = 0: logPath = "": ansiMode = 0: seatWait = 3.0#: lobbyWait = 900.0#
 inMode = IN_KEYS: inPath = ""
 benchRounds = 10: benchT1 = 2: benchT2 = 3
 matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
@@ -146,6 +149,10 @@ DO WHILE i <= _COMMANDCOUNT
     ELSEIF arg = "--turn-timeout" AND i < _COMMANDCOUNT THEN
         i = i + 1: turnTimeout = VAL(COMMAND$(i))
         IF turnTimeout < 2.0# THEN turnTimeout = 2.0#
+    ELSEIF arg = "--lobby-wait" AND i < _COMMANDCOUNT THEN
+        i = i + 1: lobbyWait = VAL(COMMAND$(i))
+        IF lobbyWait < 1.0# THEN lobbyWait = 1.0#
+        IF lobbyWait > 86400.0# THEN lobbyWait = 86400.0#
     ELSEIF arg = "--seat-wait" AND i < _COMMANDCOUNT THEN
         i = i + 1: seatWait = VAL(COMMAND$(i))
         ' Leave time for a WATCH that is already on its way
@@ -192,7 +199,7 @@ RESUME NEXT
 SUB PrintUsage
     PRINT "qbarrage NETPLAY (protocol v1)"
     PRINT "Usage:"
-    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--seat-wait sec] [--keep-alive] [--log file] [--lan|--internet]"
+    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--seat-wait sec] [--lobby-wait sec] [--keep-alive] [--log file] [--lan|--internet]"
     PRINT "  netplay --join  host:port [--ansi|--amber] [--input file|--line-input]"
     PRINT "  netplay --watch host:port [--ansi|--amber] [--input file]"
     PRINT "  netplay --bot   host:port [--tier 1|2|3]"
@@ -666,6 +673,7 @@ SUB CloseSlot (slot AS INTEGER)
     slotAddr(slot) = ""
     slotCmdSec(slot) = 0
     slotCmdCnt(slot) = 0
+    slotLnSec(slot) = 0: slotLnCnt(slot) = 0
     slotRest(slot) = ""
 END SUB
 
@@ -731,6 +739,7 @@ SUB AdmitPlayer (slot AS INTEGER)
     seat = OpenSeat%
     IF matchActive OR seat = 0 THEN AdmitSpectator slot: EXIT SUB
     slotRole(slot) = seat
+    slotSince(slot) = TIMER(.001) ' the wait for an opponent starts here
     pName(seat) = "SYSOP-" + NumS$(seat) ' not the last player's name
     PRINT "[seat] slot=" + NumS$(slot) + " player=" + NumS$(seat)
     SendLine slot, "SEAT " + NumS$(seat)
@@ -813,6 +822,7 @@ SUB StartServerRound
     BuildSkyline
     wind = RandRange%(-MAXWIND, MAXWIND)
     curP = ((roundNum - 1) MOD 2) + 1
+    IF roundNum = 1 THEN idleTurns(1) = 0: idleTurns(2) = 0
     aiTurn = 0: cratN = 0
     matchActive = -1
     turnStart = TIMER(.001)
@@ -825,6 +835,7 @@ END SUB
 
 SUB ExecuteServerShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
     DIM shotMsg AS STRING
+    idleTurns(seat) = 0
     shotMsg = "SHOT " + _TRIM$(STR$(seat)) + " " + _TRIM$(STR$(ang)) + " " + _TRIM$(STR$(pwr))
     Broadcast shotMsg
     AppendLog shotMsg
@@ -904,6 +915,19 @@ FUNCTION FireProblem$ (slot AS INTEGER, rest AS STRING, aVal AS LONG, pVal AS LO
     END IF
 END FUNCTION
 
+SUB EndForSeat (slot AS INTEGER, what AS STRING)
+    ' Closes a connection for cause. If a player leaves, the match is over.
+    DIM r AS INTEGER
+    r = slotRole(slot)
+    PRINT "[drop] slot=" + NumS$(slot) + " " + what
+    SendLine slot, "BYE " + what
+    PartSlot slot
+    IF matchActive AND (r = 1 OR r = 2) THEN
+        Broadcast "BYE player " + NumS$(r) + " dropped"
+        matchActive = 0: matchDone = -1
+    END IF
+END SUB
+
 SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
     DIM raw AS STRING, cmd AS STRING, rest AS STRING, sp AS LONG
     DIM nowSec AS LONG, aVal AS LONG, pVal AS LONG
@@ -915,6 +939,13 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
     ELSE
         cmd = UCASE$(raw)
         rest = ""
+    END IF
+
+    ' A web page can make a browser send a request to this port, and its
+    ' address is then a trusted one. The request line always comes first.
+    IF slotRole(slot) = ROLE_PENDING AND INSTR(UCASE$(rest), "HTTP/") > 0 THEN
+        EndForSeat slot, "this is not a web server"
+        EXIT SUB
     END IF
 
     ' A legal throw always counts. Turns already limit how many there are,
@@ -1044,6 +1075,13 @@ SUB FeedServerBytes (slot AS INTEGER, chunk AS STRING)
             ELSEIF b = 13 THEN
                 ' Ignore CR before LF
             ELSEIF b = 10 THEN
+                ' Answering a flood would slow the game for everyone else
+                IF slotLnSec(slot) <> INT(TIMER) THEN slotLnSec(slot) = INT(TIMER): slotLnCnt(slot) = 0
+                slotLnCnt(slot) = slotLnCnt(slot) + 1
+                IF slotLnCnt(slot) > FLOODLINES THEN EndForSeat slot, "too many lines": EXIT SUB
+                IF slotRole(slot) <> ROLE_PENDING THEN slotSince(slot) = TIMER(.001)
+                ' A web address can push HTTP past the end of the kept line
+                IF slotLong(slot) AND slotRole(slot) = ROLE_PENDING THEN EndForSeat slot, "the first line is too long": EXIT SUB
                 IF slotLong(slot) THEN
                     SendLine slot, "ERR line exceeds 120 bytes"
                 ELSEIF slotBad(slot) THEN
@@ -1179,10 +1217,24 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
         IF matchActive THEN
             IF Since#(turnStart) >= turnTimeout THEN
                 Broadcast "INFO P" + _TRIM$(STR$(curP)) + " FORFEITED TURN (TIMEOUT)"
-                curP = 3 - curP
-                turnStart = TIMER(.001)
-                Broadcast "TURN " + _TRIM$(STR$(curP))
+                idleTurns(curP) = idleTurns(curP) + 1
+                IF idleTurns(curP) >= MAXFORFEIT THEN
+                    ' Nobody is there. Ending the match frees every seat.
+                    Broadcast "BYE player " + NumS$(curP) + " is away"
+                    matchActive = 0: matchDone = -1
+                ELSE
+                    curP = 3 - curP
+                    turnStart = TIMER(.001)
+                    Broadcast "TURN " + _TRIM$(STR$(curP))
+                END IF
             END IF
+        ELSEIF matchDone = 0 THEN
+            ' A seat is not kept forever for someone who may be gone
+            FOR k = 1 TO MAXSLOTS
+                IF slotRole(k) = 1 OR slotRole(k) = 2 THEN
+                    IF Since#(slotSince(k)) >= lobbyWait THEN EndForSeat k, "nobody came, connect again to keep waiting"
+                END IF
+            NEXT k
         END IF
 
         ' 7. Exit or reset once a match ends and all clients drain

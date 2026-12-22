@@ -20,7 +20,7 @@ The relays end the encryption: the text is readable on the friend's machine, and
 
 Both sides need stunnel 5.74 or later running with OpenSSL 3.5 or later (`stunnel -version` shows both). An older one stops with an error about the unknown group. It does not fall back.
 
-1. **Host, certificates:** in an empty private folder run `sh make-certs.sh your.host.name ann bo` with the script from [tools/protected/](../tools/protected/). It makes a private CA, the host's certificate and one folder per friend, valid for 30 days (`DAYS=7` in front changes that). Keep `ca.key` and `host.key` to yourself. Give each friend the three files in their own folder in a way you trust.
+1. **Host, certificates:** in an empty private folder run `sh make-certs.sh your.host.name ann bo` with the script from [tools/protected/](../tools/protected/). It makes a private CA, the host's certificate and one folder per friend, valid for 30 days (`DAYS=7` in front changes that). Keep `ca.key` and `host.key` to yourself. The relay does not need `ca.key`: between uses, keep it somewhere that is not reachable from the network. On Windows the script cannot restrict file access, so choose a folder only you can open. Give each friend the three files in their own folder in a way you trust.
 2. **Host, relay:** put [host.conf](../tools/protected/host.conf) next to the certificates, set `GAMEHOST`, and run `stunnel host.conf`. Open only port 4433 to the outside.
 3. **Host, game:** keep port 4000 unreachable from other devices, as described below.
 4. **Friend:** put [friend.conf](../tools/protected/friend.conf) next to your three files, set `HOSTNAME` in both places, run `stunnel friend.conf`, then `netplay --join 127.0.0.1:4001`.

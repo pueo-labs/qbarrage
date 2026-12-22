@@ -12,6 +12,7 @@ qbarrage preserves a strict seam between the printable offline listing and the n
 | `STARTER.BAS` | Two-page first listing: hot-seat duel, 105 lines | <= 72 chars | forbidden |
 | `steps/STEP1.BAS` to `STEP4.BAS` | The starter after each of four add-ons; the magazine prints only the differences | <= 72 chars | forbidden |
 | `PROOF.BAS` | Magazine proofreader with known-answer test | <= 72 chars | forbidden |
+| `NOCARRIER.BAS` | The cover-disk story game; not a type-in listing | none | forbidden |
 | `NETPLAY.BAS` | Authoritative TCP host, headless server, and client | none | allowed |
 | `AUDIT.BAS` | Language-rule and formatting auditor (tooling) | none | forbidden |
 | `tools/typeset/` | Magazine listing typesetter (tooling) | n/a | n/a |
@@ -103,3 +104,17 @@ When every arc is blocked, an opponent tries a new angle each turn and digs its 
 - **Telnet ergonomics:** `HELP`, `MAP` (ASCII skyline over `INFO` lines), and `PING`/`PONG` make raw telnet play genuinely fun while keeping machine-parseable protocol lines completely clean.
 - **Spectator support:** extra connections (or explicit `WATCH`) receive the live match feed as read-only observers.
 - **Graphical client (`--join host:port`):** renders the authoritative server state using the same phosphor CRT engine.
+
+## NO CARRIER: the cover-disk game
+
+`NOCARRIER.BAS` shares the setting and the language rule with the listing, and none of its code. The story is in [story.md](story.md), the numbers are in [math.md](math.md).
+
+- **Rules are separate from pictures.** The first part of the file knows nothing about drawing, so `test/nocarrier_driver.bas` plays the real rules without a window. Chance that matters comes from a seeded generator; chance that only decorates uses `RND`.
+- **Picture.** Sky, two rows of distant buildings, the rooftops and the light sprites are painted once in software and handed to the graphics card (`_COPYIMAGE` mode 33). Each frame moves and scales them, which gives the camera and the depth. Lines, text and panels are drawn on one transparent canvas on top. Faces are drawn at double size and halved by the card, which smooths their edges.
+- **Whatever is painted on the rooftop layer is solid.** Water towers and stairs can be hit because they are there, not because a second table says so.
+- **Type.** The built-in 8x16 font, enlarged once with a corner-smoothing rule, so there is no font file.
+- **Sound.** A 16-voice synthesizer feeds `_SNDRAW`. Each fight has a short generated tune; Mr. Tone has hold music.
+- **Fairness.** The computer opponent uses the same throw as the player and adds an error that shrinks each turn. A lost fight can be retried at once; each loss adds 15 health and a longer preview, and makes the rival less accurate, up to six times. The card before the fight says so.
+- **Calm motion** turns off shake, flash, zoom, rain and idle movement. It never changes a fight.
+- **Keys.** Mouse or arrows aim, Shift is fine, click or Enter throws, 1 to 6 or the wheel pick a disk, A and D walk, R repeats the last aim, F fast-forwards, Esc pauses.
+- **Save file.** `nocarrier.sav`, plain text next to the program. Every value is held to a sane range when it is read.

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Plays the real game window with real key presses and a mouse drag on a
 # virtual screen, then checks what the game wrote to disk.
-# Usage: test_window.sh path/to/qbarrage path/to/starter [path/to/step4]
+# Usage: test_window.sh path/to/qbarrage path/to/starter [path/to/step4 [path/to/nocarrier]]
 # Needs Xvfb and xdotool, so it runs on Linux only.
 set -euo pipefail
 GAME="$(realpath "$1")"; STARTER="$(realpath "$2")"
-STEP="${3:+$(realpath "$3")}"
+STEP="${3:+$(realpath "$3")}"; STORY="${4:+$(realpath "$4")}"
 WORK="$(mktemp -d)"; XPID=""; PID=""
 finish() {
     [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
@@ -28,7 +28,7 @@ open_window() { # title
 exec 3<> "$WORK/display"
 # Without -noreset the server restarts when its last client leaves. The first
 # xdotool query did that now and then just as the game was connecting.
-Xvfb -noreset -displayfd 3 -screen 0 800x600x24 2>"$WORK/x.err" & XPID=$!
+Xvfb -noreset -displayfd 3 -screen 0 1280x800x24 2>"$WORK/x.err" & XPID=$!
 until_true 10 "virtual screen" test -s "$WORK/display"
 DISPLAY=":$(tr -d '\n' < "$WORK/display")"; export DISPLAY LIBGL_ALWAYS_SOFTWARE=1
 
@@ -100,5 +100,37 @@ if [ -n "$STEP" ]; then
     until_true 5 "Esc leaves the last add-on" bash -c "! kill -0 $PID"
     PID=""
     echo "[ok] add-ons: arrow keys aim, the computer answers, Esc quits"
+fi
+
+if [ -n "$STORY" ]; then
+    # NO CARRIER: change an option, then play the first fight from the title
+    # to its end by keyboard. Win or lose, the result has to reach the disk.
+    cp "$STORY" nocarrier; SAV="$WORK/nocarrier.sav"
+    ./nocarrier --mute 2>nocarrier.err & PID=$!
+    open_window "NO CARRIER - 555-0142"
+    # Faster than any frame: every key counts, in order, Options opens
+    sleep 2; xdotool key --delay 4 Down Down Down Down Return Down; sleep 1; keys Up Return
+    saved() { tr -d '\r' < "$SAV" | grep -q "$1"; } # BASIC ends lines with CR LF
+    until_true 20 "option saved" saved "^amber=1$"
+    saved "^sound=1$" || fail "--mute must not be remembered"
+    sleep 1; keys Escape; sleep 1; keys Up Up Up Up Return; sleep 1
+    keys Escape; sleep 1; keys Escape; sleep 1.5; keys Escape; sleep 1; keys Return; sleep 1
+    keys Up Up 2; xdotool keydown f
+    for _ in $(seq 240); do
+        keys Return; sleep 0.4
+        saved "^stage=2$\|^tries=1$" && break
+    done
+    xdotool keyup f
+    saved "^stage=2$\|^tries=1$" || fail "the first fight never ended: $(tr '\n' ' ' < "$SAV")"
+    kill -0 "$PID" || fail "NO CARRIER stopped"
+    # From wherever it is now: skip the scene, or pause and hang up, or quit
+    for _ in $(seq 12); do
+        keys Escape Up Return; sleep 1; kill -0 "$PID" 2>/dev/null || break
+        keys Escape Return; sleep 1; kill -0 "$PID" 2>/dev/null || break
+    done
+    until_true 5 "NO CARRIER quits" bash -c "! kill -0 $PID"
+    wait "$PID" || fail "NO CARRIER exit code $?"
+    PID=""
+    echo "[ok] NO CARRIER: options, story, a whole fight and quitting by keyboard"
 fi
 echo "WINDOW TESTS PASS"

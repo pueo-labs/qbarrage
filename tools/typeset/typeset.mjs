@@ -278,6 +278,7 @@ function buildHtmlMagazine(progs, steps) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <title>QBARRAGE Issue #01 - Type-In Listing Edition</title>
 <style>
   :root { --bg: #030a05; --panel: #051309; --codebg: #020804; --fg: #36f56c; --mid: #1a8f40; --dim: #0d3d1c; --hi: #b5ffc8; }
