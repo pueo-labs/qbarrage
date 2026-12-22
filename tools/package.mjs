@@ -19,7 +19,7 @@ const osName = { win32: "windows", darwin: "macos", linux: "linux" }[process.pla
 const name = `qbarrage-${osName}-${process.arch}`;
 const exe = win ? ".exe" : "";
 const dot = win ? ".\\" : "./";
-const programs = ["qbarrage", "starter", "proof", "netplay"];
+const programs = ["qbarrage", "nocarrier", "starter", "proof", "netplay"];
 const check = (cond, what) => {
   if (!cond) throw new Error(what);
 };
@@ -42,19 +42,26 @@ these (Debian and Ubuntu names; the last one is only for netplay):
 }[osName];
 
 const start = win
-  ? `Extract the whole zip file first. Then double-click qbarrage.exe.`
-  : `Open a terminal in this folder and type:
-    ./qbarrage`;
+  ? `Extract the whole zip file first. Then double-click nocarrier.exe for the
+story game, or qbarrage.exe for the classic duel.`
+  : `Open a terminal in this folder and type one of these:
+    ./nocarrier      the story game
+    ./qbarrage       the classic duel`;
 
 const guide = `QBARRAGE
 Two rival sysops, two rooftops, and a crate of dead floppies.
 
 PLAY
 ${start}
-Press Enter to start against the computer. On your turn type an angle, Tab,
-a power, and Space to throw. Or drag with the mouse. H shows all the keys.
-On the title screen: 1 to 4 pick the opponent, P the color, F less motion,
-E types a seed, so you and a friend get the same city.
+
+NO CARRIER, the story game: point with the mouse and click to throw, or use
+the arrow keys and Enter. 1 to 6 pick a disk, A and D walk, R repeats your
+last aim, F fast-forwards, Esc pauses. Options has calm motion and sound.
+
+QBARRAGE, the duel: press Enter to start against the computer. Type an angle,
+Tab, a power, and Space to throw. Or drag with the mouse. H shows all the
+keys. On the title screen: 1 to 4 pick the opponent, P the color, F less
+motion, E types a seed, so you and a friend get the same city.
 
 THE OTHER PROGRAMS
     ${dot}starter${exe}      the two-page game for two, small enough to type in
@@ -71,7 +78,8 @@ IF IT DOES NOT START
 ${trouble}
 
 The game sends nothing over the network. Only netplay does, and only when you
-host or join. Settings are kept in qbarrage.cfg next to the game.
+host or join. Settings are kept in qbarrage.cfg and nocarrier.sav next to
+the games.
 
 Home: https://github.com/pueo-labs/qbarrage
 License: Apache 2.0 (LICENSE). The licenses folder covers the QB64-PE runtime
@@ -132,7 +140,7 @@ try {
     }
   }
   if (process.platform === "linux" && spawnSync("sh", ["-c", "command -v Xvfb && command -v xdotool"]).status === 0) {
-    execFileSync("bash", [path.join(root, "test", "test_window.sh"), path.join(at, "qbarrage"), path.join(at, "starter")], { stdio: "inherit" });
+    execFileSync("bash", [path.join(root, "test", "test_window.sh"), path.join(at, "qbarrage"), path.join(at, "starter"), "", path.join(at, "nocarrier")], { stdio: "inherit" });
   }
 } finally {
   fs.rmSync(home, { recursive: true, force: true });

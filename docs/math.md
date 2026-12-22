@@ -198,3 +198,33 @@ This is advice only. Neither the per-line codes nor S1 and S2 change, and nothin
     10 PRINT "SYSOP READY"
 
 whose normalized form is `10 PRINT"SYSOP READY"` (length `n = 21`, `C = 244 = 0xF4`, `L = 5 = 0x5`, proof code `F45`), and prints `SELFTEST PASS` only if it matches `F45` along with a two-line Fletcher-251 check.
+
+## Part 3: NO CARRIER
+
+The story game has its own scale and its own collision. Nothing in Parts 1 and 2 depends on it.
+
+**Flight.** World units are pixels of a 1280x720 town with y pointing down, g = 340 px/s^2, and full power is v = 760 px/s. Wind w (-95..95) accelerates a disk by 0.6 w px/s^2, or by 0.6 w / (1 + u) with u umbrellas. From (x0, y0) at angle a and power p percent:
+
+    x(t) = x0 + cos(a) (p/100) v t + 0.6 w t^2 / 2
+    y(t) = y0 - sin(a) (p/100) v t + g t^2 / 2
+
+The program steps this with h = 1/960 s using x += vx h + ax h^2 / 2, then vx += ax h. For constant acceleration that recurrence reproduces the closed form exactly at every step, apart from rounding **[derived]**, so the step size decides only how finely collisions are sampled, not where a disk goes. The test compares the two.
+
+**Sampling.** A disk is tested once per step. At launch speed it moves at most 760/960 = 0.79 px per step; a fall of 700 px beyond that adds up to sqrt(760^2 + 2 * 340 * 700) = 1027 px/s, or 1.07 px per step **[derived]**. Corners one pixel wide can be missed at the end of the longest falls. No wall in the town is that thin when it is painted.
+
+**Blast.** Damage at distance d from a person's middle is D (1 - 0.65 c), where c = (d - 18) / (R + 26 - 18) held to 0..1 and R is the crater radius. It is zero from d = R + 26. A direct hit (d < 22) adds 8. The thrower takes half of their own blast.
+
+| disk | R | D |
+|---|---|---|
+| 360K | 36 | 26 |
+| 1.44M | 42 | 38 |
+| RAID, each of 3 | 30 | 19 |
+| ZIP | 78 | 30 |
+| CD-ROM, after 90 steps of drilling | 46 | 36 |
+| FREE TRIAL, then 10 a turn for 3 turns | 26 | 8 |
+
+**The rival's aim.** A grid search over angle (24 to 84 degrees, step 3) and power (30 to 100, step 3) with coarse steps, then a fine search over power. The rival adds an error to both, close to normal, with a spread of 10.5 - 0.6 n power points in fight n and 0.35 times that in degrees. The spread shrinks by 18% each turn, down to 1.6.
+
+**Falling.** A drop of f pixels costs (f - 40) / 6 health, between 0 and 30.
+
+**Chance.** s <- 48271 s mod (2^31 - 1). The daily run is seeded from the date, so it is the same everywhere.

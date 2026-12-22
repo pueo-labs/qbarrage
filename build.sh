@@ -51,13 +51,15 @@ compile_all \
     "steps/STEP3.BAS build/step3" \
     "steps/STEP4.BAS build/step4" \
     "QBARRAGE.BAS build/qbarrage" \
+    "NOCARRIER.BAS build/nocarrier" \
     "NETPLAY.BAS build/netplay" \
     "test/test_ballistics.bas build/test_ballistics" \
     "test/test_ai.bas build/test_ai" \
     "test/test_collision.bas build/test_collision" \
     "build/test_game.bas build/test_game" \
     "build/test_starter.bas build/test_starter" \
-    "build/test_steps.bas build/test_steps"
+    "build/test_steps.bas build/test_steps" \
+    "build/test_nocarrier.bas build/test_nocarrier"
 
 echo "=== Wave 1: Language-rule auditor ==="
 "$ROOT_DIR/build/audit"
@@ -90,6 +92,10 @@ echo "=== Wave 3: Physics and AI tests ==="
 "$ROOT_DIR/build/test_starter"
 "$ROOT_DIR/build/test_steps"
 
+# Runs in build/ because it writes and damages a save file of its own
+echo "=== Wave 22: NO CARRIER, every fight and whole nights ==="
+(cd "$ROOT_DIR/build" && ./test_nocarrier)
+
 echo "=== Wave 4: Magazine listing typesetter ==="
 node "$ROOT_DIR/tools/typeset/typeset.mjs" --verify "$ROOT_DIR/build/proof"
 
@@ -102,7 +108,7 @@ node "$ROOT_DIR/test/test_client.mjs" "$ROOT_DIR/build/netplay"
 
 if command -v Xvfb >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1; then
     echo "=== Real window ==="
-    bash "$ROOT_DIR/test/test_window.sh" "$ROOT_DIR/build/qbarrage" "$ROOT_DIR/build/starter" "$ROOT_DIR/build/step4"
+    bash "$ROOT_DIR/test/test_window.sh" "$ROOT_DIR/build/qbarrage" "$ROOT_DIR/build/starter" "$ROOT_DIR/build/step4" "$ROOT_DIR/build/nocarrier"
 else
     echo "=== Real window: skipped (needs Xvfb and xdotool) ==="
 fi

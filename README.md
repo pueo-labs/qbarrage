@@ -1,6 +1,6 @@
 # qbarrage
 
-**Two rival sysops. Two rooftops. One night skyline, and a crate of dead floppies to throw.** qbarrage is an original artillery duel in 100% QB64-PE BASIC: set your angle, set your power, read the wind, and chew holes in the skyline until one of you goes offline. The whole offline game ships as a magazine-style type-in listing with a checksum on every line and a proofreader program, also in BASIC. An opt-in plain-text TCP mode lets a friend, a telnet player, or an agent take the other rooftop.
+**Two rival sysops. Two rooftops. One night skyline, and a crate of dead floppies to throw.** qbarrage is an original artillery duel in 100% QB64-PE BASIC: set your angle, set your power, read the wind, and chew holes in the skyline until one of you goes offline. The whole offline game ships as a magazine-style type-in listing with a checksum on every line and a proofreader program, also in BASIC. A story game on the "cover disk" shows how far the same language goes, and an opt-in plain-text TCP mode lets a friend, a telnet player, or an agent take the other rooftop.
 
 ```
 > be BASIC
@@ -10,7 +10,19 @@
 > mfw the proofreader says 217
 ```
 
-## Screenshots
+## NO CARRIER, the game on the cover disk
+
+![The last fight, at sunrise, in amber](docs/screenshots/nocarrier-sunrise.png)
+
+November 1994. The phone company has given nine people the same number, and whoever is still online at sunrise keeps it. You run a bulletin board with four users: your mom, a man who corrects people, someone who thinks you are a pizza place, and LURKER, who has never posted.
+
+`NOCARRIER.BAS` is a second, bigger game in one BASIC file: eight rivals who each break the rules in their own way, twelve upgrades, six kinds of disk, a daily run that is the same for everyone, and two-player duels. Every portrait, skyline, sound and song is made by the program. There are no libraries, no asset files and no network code. It is far too long to type in, which is why magazines had cover disks. The story notes, with spoilers, are in [docs/story.md](docs/story.md).
+
+| Everyone has a reason | Your callers comment on everything |
+|---|---|
+| ![Doug, your former best friend](docs/screenshots/nocarrier-doug.png) | ![The message board after a fight](docs/screenshots/nocarrier-board.png) |
+
+## The type-in game
 
 Captured directly from `QBARRAGE.BAS` (zero external assets, pure BASIC drawing):
 
@@ -23,8 +35,8 @@ Captured directly from `QBARRAGE.BAS` (zero external assets, pure BASIC drawing)
 ## Play it now
 
 1. Download the archive for your system from the [latest release](https://github.com/pueo-labs/qbarrage/releases/latest): [Windows (x64)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-windows-x64.zip), [Linux (x64)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-linux-x64.tar.gz) or [macOS (Apple silicon)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-macos-arm64.tar.gz).
-2. Unpack the whole archive. On Windows, double-click `qbarrage.exe`. On Linux and macOS, open a terminal in the folder and type `./qbarrage`. `PLAY.txt` has the keys, and help if your system objects.
-3. Press `Enter`. On your turn type an angle, `Tab`, a power, and `Space`. `H` shows all the keys.
+2. Unpack the whole archive. On Windows, double-click `nocarrier.exe` for the story game or `qbarrage.exe` for the classic duel. On Linux and macOS, open a terminal in the folder and type `./nocarrier` or `./qbarrage`. `PLAY.txt` has the keys, and help if your system objects.
+3. In NO CARRIER, point with the mouse and click to throw. In the duel, type an angle, `Tab`, a power, and `Space`; `H` shows all the keys.
 
 The programs are not signed, so Windows and macOS warn about them. Every archive is built by this repository's public CI from the source in it. You can check that with [`gh attestation verify FILE --repo pueo-labs/qbarrage`](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), or [build it yourself](#build-and-run). Linux needs glibc 2.38 (Ubuntu 24.04, Debian 13, Fedora 39 or newer).
 
@@ -50,7 +62,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 
 > QB64-PE BASIC only. No C, no libraries, no DECLARE LIBRARY, no borrowed code.
 
-- **Product:** `.bas` source only (`STARTER.BAS`, `QBARRAGE.BAS`, `PROOF.BAS`, `NETPLAY.BAS`). No `DECLARE LIBRARY`, no inline C, no external DLLs or shared objects, no third-party BASIC code.
+- **Product:** `.bas` source only (`STARTER.BAS`, `QBARRAGE.BAS`, `PROOF.BAS`, `NOCARRIER.BAS`, `NETPLAY.BAS`). No `DECLARE LIBRARY`, no inline C, no external DLLs or shared objects, no third-party BASIC code.
 - **Compiler backend:** QB64-PE translates BASIC to C++ and builds it with the GNU C++ compiler ([QB64-PE README](https://github.com/QB64-Phoenix-Edition/QB64pe)). The source is pure BASIC; the C++ step is the compiler's business. The QB64-PE runtime is MIT-licensed, and binaries ship with its `licenses/` folder ([licenses](https://github.com/QB64-Phoenix-Edition/QB64pe/tree/main/licenses)).
 - **Tooling, labeled as tooling:** `build.sh` / `build.ps1` (compiler driver), `AUDIT.BAS` (language-rule auditor), and `tools/typeset/` (magazine listing typesetter). `PROOF.BAS` is product, not tooling: it is part of the magazine.
 - **Network:** only in `NETPLAY.BAS`, only for the game, and only when a player chooses to host or join. No telemetry, no lobby, no update checks, no outbound traffic except the connection the player asks for.
@@ -62,6 +74,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 ```sh
 ./build.sh                             # compile all programs, audit, test, typeset
 ./build/starter                        # the two-page first listing
+./build/nocarrier                      # the story game (--mute for silence)
 ./build/qbarrage                       # offline hot-seat or versus the computer
 ./build/proof QBARRAGE.BAS             # print the proof code of every typed line
 ./build/proof --pages QBARRAGE.BAS     # one checkpoint per printed page
@@ -83,6 +96,7 @@ Toolchain pin: QB64 Phoenix Edition v4.8.1 (released Dec 19, 2026, [release](htt
 
 - [ROADMAP.md](ROADMAP.md), [PRINCIPLES.md](PRINCIPLES.md), [AGENTS.md](AGENTS.md)
 - [docs/design.md](docs/design.md): phosphor CRT look, controls, payloads, procedural audio, AI tiers, and chapter seams.
+- [docs/story.md](docs/story.md): the story of NO CARRIER, who is who, and what the jokes are about. Spoilers.
 - [docs/math.md](docs/math.md): ballistics with wind, why closed form beats Euler, tunneling bounds, exact target solver, deterministic PRNG, craters, and proof-code math.
 - [docs/protocol.md](docs/protocol.md): the plain-text TCP line protocol.
 - [docs/agent-guide.md](docs/agent-guide.md): telnet, spectator, benchmark, and custom agent quickstart.

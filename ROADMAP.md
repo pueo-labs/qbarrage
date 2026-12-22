@@ -175,6 +175,14 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Also fixed:** the proofreader inside the magazine page had never worked, because a script error stopped it from loading. The build now runs that script on every program.
 
+## Wave 22: NO CARRIER, the cover-disk game (done)
+
+- `NOCARRIER.BAS`: a story in eight fights with a rule each, upgrades, six disks, walking and falling, a daily run and two-player duels. The type-in listing stays the size it was ([issue 28](https://github.com/pueo-labs/qbarrage/issues/28)).
+- 1280x720 picture with layers drawn by the graphics card: camera, soft light, smoke, weather, a moon that crosses the sky fight by fight, and faces that talk. All of it is painted by the program at start.
+- Comfort: mouse or keys, aim preview, the last throw stays visible and can be repeated, instant retry with growing help, fast forward, every scene can be skipped, calm motion, and progress saved after each fight.
+
+**Exit:** CI on every OS plays 128 fights and six whole nights with bots in both chairs, checks each rule on its own, and measures every line of text against its box. On Linux it also plays the first fight through the real window. Not covered: whether people find it funny, and the picture and sound on a Mac.
+
 ## Still open
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).

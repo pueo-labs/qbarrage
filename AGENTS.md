@@ -3,10 +3,10 @@
 An original artillery duel in 100% QB64-PE BASIC, shipped as a checksummed type-in listing with a BASIC proofreader, plus an opt-in plain-text TCP mode for humans and agents. See [README.md](README.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Layout and seams
-- Product: `STARTER.BAS` (two-page first listing), `steps/` (add-ons for it, each a complete program), `QBARRAGE.BAS` (type-in core, no network), `PROOF.BAS` (proofreader), `NETPLAY.BAS` (network chapter, the only file allowed to open sockets).
+- Product: `STARTER.BAS` (two-page first listing), `steps/` (add-ons for it, each a complete program), `QBARRAGE.BAS` (type-in core, no network), `PROOF.BAS` (proofreader), `NOCARRIER.BAS` (story game, offline, not a type-in listing), `NETPLAY.BAS` (network chapter, the only file allowed to open sockets).
 - Tests: `test/` (BASIC test programs and planted-typo listings).
 - Tooling: `build.sh` (QB64-PE compiler invocation), `tools/typeset/` (listing typesetter), `AUDIT.BAS` (language-rule auditor).
-- Sources of truth: `README.md`, `ROADMAP.md`, `docs/math.md`, `docs/protocol.md`, `docs/research.md`. Source and tests outrank prose.
+- Sources of truth: `README.md`, `ROADMAP.md`, `docs/math.md`, `docs/protocol.md`, `docs/research.md`, `docs/story.md`. Source and tests outrank prose.
 - Agent scratch directory: `.agents/` (gitignored).
 
 <!-- agent-baseline v1. Shared across repositories. Edit the canonical copy, not this block. -->
