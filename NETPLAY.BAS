@@ -15,6 +15,7 @@ CONST GRAV = 200.0#, VMAX = 357.7708763999664#
 CONST DT = 1.0# / 60.0#, PI = 3.141592653589793#
 CONST MAXWIND = 60, CRATER_R = 12, MAXLINE = 120
 CONST MAXSLOTS = 8
+CONST MAXPART = 24, PARTTIME = 0.25#
 
 ' Slot roles. A new connection is PENDING until it asks for a role or its
 ' wait runs out, so a watcher never holds a seat even for one frame.
@@ -68,6 +69,7 @@ DIM SHARED slotCmdSec(1 TO MAXSLOTS) AS LONG
 DIM SHARED slotCmdCnt(1 TO MAXSLOTS) AS INTEGER
 DIM SHARED slotSince(1 TO MAXSLOTS) AS DOUBLE
 DIM SHARED slotRest(1 TO MAXSLOTS) AS STRING ' received, not yet handled
+DIM SHARED partH(1 TO MAXPART) AS LONG, partT(1 TO MAXPART) AS DOUBLE
 DIM SHARED logErr AS INTEGER ' set by the LogTrouble trap
 DIM SHARED seatWait AS DOUBLE
 DIM SHARED cratN AS INTEGER
@@ -667,6 +669,42 @@ SUB CloseSlot (slot AS INTEGER)
     slotRest(slot) = ""
 END SUB
 
+SUB PartWith (h AS LONG, last AS INTEGER)
+    ' Closes a connection after its BYE. Closing one that still has unread
+    ' input resets it, and the reset can destroy the BYE on its way. So read
+    ' and ignore input for a moment first. last limits the places to use.
+    DIM i AS INTEGER
+    FOR i = 1 TO last
+        IF partH(i) = 0 THEN
+            partH(i) = h: partT(i) = TIMER(.001)
+            EXIT SUB
+        END IF
+    NEXT i
+    CLOSE #h
+END SUB
+
+SUB PartSlot (slot AS INTEGER)
+    IF slotH(slot) <> 0 THEN PartWith slotH(slot), MAXPART: slotH(slot) = 0
+    CloseSlot slot
+END SUB
+
+FUNCTION StillParting% ()
+    ' Serves the connections being closed. Returns how many are left.
+    DIM i AS INTEGER, n AS INTEGER, junk AS STRING
+    FOR i = 1 TO MAXPART
+        IF partH(i) <> 0 THEN
+            junk = ""
+            IF _CONNECTED(partH(i)) THEN GET #partH(i), , junk
+            IF _CONNECTED(partH(i)) = 0 OR Since#(partT(i)) >= PARTTIME THEN
+                CLOSE #partH(i): partH(i) = 0
+            ELSE
+                n = n + 1
+            END IF
+        END IF
+    NEXT i
+    StillParting% = n
+END FUNCTION
+
 FUNCTION NumS$ (v AS LONG)
     NumS$ = _TRIM$(STR$(v))
 END FUNCTION
@@ -707,7 +745,7 @@ SUB AdmitSpectator (slot AS INTEGER)
     NEXT k
     IF specs >= MAXSLOTS - seats THEN
         SendLine slot, "BYE spectator seats are full"
-        CloseSlot slot
+        PartSlot slot
         EXIT SUB
     END IF
     slotRole(slot) = ROLE_SPEC
@@ -926,7 +964,7 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
         CASE "QUIT"
             DIM qRole AS INTEGER: qRole = slotRole(slot)
             SendLine slot, "BYE goodbye"
-            CloseSlot slot
+            PartSlot slot
             IF matchActive AND (qRole = 1 OR qRole = 2) THEN
                 Broadcast "BYE player " + _TRIM$(STR$(qRole)) + " quit"
                 matchActive = 0: matchDone = -1
@@ -1061,7 +1099,7 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
     roundNum = 0: matchActive = 0: matchDone = 0
 
     DIM conn AS LONG, addr AS STRING, k AS INTEGER, freeS AS INTEGER
-    DIM chunk AS STRING
+    DIM chunk AS STRING, leaving AS INTEGER
     DO
         ' 1. Accept new connections and enforce accept policy BEFORE sending a single byte
         conn = _OPENCONNECTION(hostH)
@@ -1079,7 +1117,7 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
                     PRINT "[full] peer=" + addr
                     chunk = "HELLO qbarrage 1" + CHR$(10) + "BYE server is full" + CHR$(10)
                     PUT #conn, , chunk
-                    CLOSE #conn
+                    PartWith conn, MAXPART - MAXSLOTS
                 ELSE
                     CloseSlot freeS ' clears every per-connection field
                     slotH(freeS) = conn
@@ -1149,13 +1187,14 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
 
         ' 7. Exit or reset once a match ends and all clients drain
         IF matchDone THEN
-            _DELAY 0.25
             FOR k = 1 TO MAXSLOTS
-                ' Someone who has not picked a role yet waits for the next match
                 IF slotRole(k) <> ROLE_PENDING THEN
-                    CloseSlot k
-                ELSEIF keepAlive = 0 THEN
-                    SendLine k, "BYE match complete": CloseSlot k
+                    PartSlot k
+                ELSEIF keepAlive THEN
+                    ' Undecided: stays for the next match, with a fresh wait
+                    slotSince(k) = TIMER(.001)
+                ELSE
+                    SendLine k, "BYE match complete": PartSlot k
                 END IF
             NEXT k
             IF keepAlive THEN
@@ -1171,9 +1210,13 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
             END IF
         END IF
 
+        leaving = StillParting%
         _LIMIT 60
     LOOP
 
+    DO WHILE StillParting%
+        _LIMIT 60
+    LOOP
     CLOSE #hostH
     PRINT "SERVER SHUTDOWN CLEAN"
 END SUB
@@ -1758,6 +1801,10 @@ SUB MarkTrail (x AS DOUBLE, y AS DOUBLE, mark AS INTEGER)
     ' The map samples x = 10, 20, ... and y = 0, 24, ...; use the nearest.
     DIM gc AS INTEGER, gr AS INTEGER
     gc = INT((x - 10.0#) / 10.0# + 0.5#): gr = INT(y / 24.0# + 0.5#)
+    IF mark = 2 THEN ' a landing at the very edge still belongs on the map
+        IF gc < 0 THEN gc = 0
+        IF gc > 61 THEN gc = 61
+    END IF
     IF gc >= 0 AND gc <= 61 AND gr >= 0 AND gr <= 13 THEN trailGrid(gc, gr) = mark
 END SUB
 

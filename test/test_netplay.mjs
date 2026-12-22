@@ -596,6 +596,8 @@ async function testRateLimitSparesThrows() {
     // 90 lines cannot fit in two clock seconds' worth of 30
     p1.sendRaw("PING\n".repeat(90) + "FIRE 5 100\n");
     await p2.waitFor((l) => l === "SHOT 1 5 100", "a legal throw survives the rate limit");
+    // Replies to one player arrive in order, so its own SHOT line comes last
+    await p1.waitFor((l) => l === "SHOT 1 5 100", "the thrower hears of it too");
     check(p1.all.includes("ERR rate limit exceeded"), "control: the limit was reached");
     // Refused throws still count against it
     p1.sendRaw("FIRE 5 100\n".repeat(90));
@@ -649,9 +651,12 @@ async function testFullHouse() {
     for (let i = 0; i < 6; i++) await join("WATCH", { wait: "SPEC" });
     await join("PLAY", { wait: "SEAT 1" });
     await join("PLAY", { wait: "SEAT 2" });
-    const ninth = await join("");
-    await ninth.until(() => ninth.closed, "ninth connection closed");
-    check(ninth.all.join("|") === "HELLO qbarrage 1|BYE server is full", `ninth is told why: ${ninth.all}`);
+    // Real clients speak first; unread input must not cost them the answer
+    await Promise.all(Array.from({ length: 12 }, async () => {
+      const ninth = await join("PLAY");
+      await ninth.until(() => ninth.closed, "ninth connection closed");
+      check(ninth.all.join("|") === "HELLO qbarrage 1|BYE server is full", `ninth is told why: ${ninth.all}`);
+    }));
   });
   console.log("[ok] a ninth connection hears that the server is full");
 }
@@ -680,6 +685,39 @@ async function testKeepAliveQueue() {
     if (verdict === "early" && ++inconclusive > 8) throw new Error("the end of the match was never hit");
   }
   console.log("[ok] keep-alive: a PLAY sent as a match ends counts for the next one");
+}
+
+async function testMatchEndGoodbyes() {
+  // Without --keep-alive an undecided connection still gets its goodbye
+  await withServer(41989, ["--vs-ai", "1", "--win-score", "1", "--seat-wait", "60", "--seed", "42"], async (join, srv) => {
+    const p = await join("PLAY", { wait: "SEAT 1" });
+    const idle = await join("");
+    await p.waitFor((l) => l === "TURN 1", "match");
+    await idle.waitFor((l) => l === "HELLO qbarrage 1", "undecided connection");
+    p.sendRaw(SELF_HIT);
+    await p.waitFor((l) => l.startsWith("SHOT"), "the last throw");
+    idle.sendRaw("PLAY\n");
+    await idle.until(() => idle.closed, "server lets go");
+    check(idle.all.at(-1) === "BYE match complete", `goodbye arrives: ${idle.all}`);
+    await idle.until(() => srv.proc.exitCode === 0, "server exits cleanly");
+  });
+  console.log("[ok] match end: an undecided connection still gets its goodbye");
+}
+
+async function testMatchEndWatcher() {
+  // A watcher who decides while a match ends is not seated by the next one
+  await withServer(41990, ["--vs-ai", "1", "--win-score", "1", "--keep-alive", "--seat-wait", "0", "--seed", "42"], async (join) => {
+    const p = await join("PLAY", { wait: "SEAT 1" });
+    await p.waitFor((l) => l === "TURN 1", "match");
+    const w = await join("");
+    await w.waitFor((l) => l === "HELLO qbarrage 1", "watcher connects");
+    p.sendRaw(SELF_HIT);
+    await p.waitFor((l) => l.startsWith("SHOT"), "the last throw");
+    w.sendRaw("WATCH\n");
+    await w.waitFor((l) => l === "SPEC", "watcher stays a watcher");
+    check(!w.all.some((l) => l.startsWith("SEAT")), `no seat for a watcher: ${w.all}`);
+  });
+  console.log("[ok] match end: a watcher who decides just then is not seated");
 }
 
 async function testNameLeavesWithPlayer() {
@@ -727,6 +765,8 @@ async function main() {
     testQuickWatcherIsNotSeated(),
     testFullHouse(),
     testKeepAliveQueue(),
+    testMatchEndGoodbyes(),
+    testMatchEndWatcher(),
     testNameLeavesWithPlayer(),
     testLongBurst(),
   ]);

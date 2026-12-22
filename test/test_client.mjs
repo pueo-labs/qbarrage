@@ -210,6 +210,8 @@ async function landingMark() {
   const cases = [
     { shot: hit("1 45 87", 540, 158, "PLAYER 2", true), star: [53, 7] },
     { shot: hit("1 45 60", 358, 89, "SKY", true), star: [35, 4] },
+    { shot: hit("1 30 95", 630, 80, "SKY", true), star: [61, 3] },
+    { shot: hit("2 30 95", 2, 80, "SKY", true), star: [0, 3] },
     { shot: hit("2 45 100", -1, 40, "OFF", false), star: null },
   ];
   await session("landing mark", ["--input", "@input"], async (c) => {
@@ -227,7 +229,7 @@ async function landingMark() {
       rows.forEach((r, i) => [...r].forEach((ch, x) => {
         if (ch === "*") found.push([x, 13 - i]);
         if (ch === ".") dots++;
-        if (star && ch === ".") check(x <= star[0], `trail stops at the landing point:\n${rows.join("\n")}`);
+        if (star && ch === "." && shot[0].startsWith("SHOT 1")) check(x <= star[0], `trail stops at the landing point:\n${rows.join("\n")}`);
       }));
       check(JSON.stringify(found) === JSON.stringify(star ? [star] : []), `star at ${JSON.stringify(found)}, not ${JSON.stringify(star)}:\n${rows.join("\n")}`);
       check(dots > 0, "a trail is drawn");

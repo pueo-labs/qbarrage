@@ -25,7 +25,9 @@ open_window() { # title
 }
 
 exec 3<> "$WORK/display"
-Xvfb -displayfd 3 -screen 0 800x600x24 2>"$WORK/x.err" & XPID=$!
+# Without -noreset the server restarts when its last client leaves. The first
+# xdotool query did that now and then just as the game was connecting.
+Xvfb -noreset -displayfd 3 -screen 0 800x600x24 2>"$WORK/x.err" & XPID=$!
 until_true 10 "virtual screen" test -s "$WORK/display"
 DISPLAY=":$(tr -d '\n' < "$WORK/display")"; export DISPLAY LIBGL_ALWAYS_SOFTWARE=1
 

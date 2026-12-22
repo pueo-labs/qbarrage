@@ -65,10 +65,12 @@ try {
   sh("relay", `mkdir -p /ours /stranger && cd /ours && DAYS=1 sh /make-certs.sh ${HOST} ann && DAYS=1 sh /make-certs.sh --add bo && cd /stranger && DAYS=1 sh /make-certs.sh ${HOST} eve`);
   const sums = () => sh("relay", "cd /ours && find . -type f | sort | xargs sha256sum").out;
   const kept = sums();
-  for (const [args, reason] of [[`${HOST} cy`, /exists; a new CA/], ["--add ann", /ann already exists/], ["--add ../x", /friend's name/], ["--add cy cy", /listed twice/], [HOST, /usage/]]) {
+  for (const [args, reason] of [[`${HOST} cy`, /exists; a new CA/], ["--add ann", /ann already exists/], ["--add ../x", /friend's name/], ["--add cy cy", /listed twice/], ["--add Cy cy", /listed twice/], [HOST, /usage/]]) {
     const r = sh("relay", `cd /ours && sh /make-certs.sh ${args}`, { ok: false });
     check(r.code !== 0 && reason.test(r.out) && sums() === kept, `make-certs refuses "${args}" and changes nothing`, r.out);
   }
+  const broken = sh("relay", "cd /ours && mkdir /fake && printf '#!/bin/sh\\nexit 1\\n' > /fake/openssl && chmod +x /fake/openssl && PATH=/fake:$PATH sh /make-certs.sh --add cy", { ok: false });
+  check(broken.code !== 0 && sums() === kept && sh("relay", "test ! -e /ours/cy", { ok: false }).code === 0, "make-certs takes back a half-made friend", broken.out);
   const give = (from, to) => {
     for (const f of ["ca.pem", "friend.pem", "friend.key"]) put("friend", `${to}/${f}`, sh("relay", `cat ${from}/${f}`).out);
   };

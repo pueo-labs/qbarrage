@@ -42,7 +42,7 @@ A new connection holds no seat. It becomes a player or a spectator once:
 - With no decision after 3 seconds the server treats the connection as a player, so plain telnet works without typing anything first. `--seat-wait` sets the time (0.25 to 60 seconds; the minimum leaves a `WATCH` time to arrive).
 - If both seats are taken, a would-be player becomes a spectator.
 
-Only seated players start a round, and only a seated player leaving ends the match. The server has 8 connection slots and keeps one for each seat, so at most 6 spectators fit (7 with `--vs-ai`); the next one gets `BYE spectator seats are full`. A connection beyond the 8 slots gets `HELLO` and `BYE server is full`.
+Only seated players start a round, and only a seated player leaving ends the match. The server has 8 connection slots and keeps one for each seat, so at most 6 spectators fit (7 with `--vs-ai`); the next one gets `BYE spectator seats are full`. A connection beyond the 8 slots gets `HELLO` and `BYE server is full`. After a `BYE` the server ignores input for up to a quarter second before it closes, so the line arrives even if the client was still sending.
 
 With `--keep-alive` the server starts over after each match. Players and spectators are closed with `BYE`; a connection that has not picked a role yet stays, and its next command counts for the new match. A name belongs to the player who set it, not to the seat.
 
