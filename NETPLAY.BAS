@@ -8,7 +8,7 @@ OPTION _EXPLICIT
 '   --join host:port  Terminal TCP client with live ASCII skyline
 '   --bot  host:port  Automated AI TCP client (protocol v1)
 '   --watch host:port  Read-only spectator terminal
-'   --test-policy   Unit self-test for peer policy
+'   --test-policy   Unit self-test for peer policy and the Windows key table
 
 CONST SCRW = 640, SCRH = 400
 CONST GRAV = 200.0#, VMAX = 357.7708763999664#
@@ -67,6 +67,8 @@ DIM SHARED slotAddr(1 TO MAXSLOTS) AS STRING
 DIM SHARED slotCmdSec(1 TO MAXSLOTS) AS LONG
 DIM SHARED slotCmdCnt(1 TO MAXSLOTS) AS INTEGER
 DIM SHARED slotSince(1 TO MAXSLOTS) AS DOUBLE
+DIM SHARED slotRest(1 TO MAXSLOTS) AS STRING ' received, not yet handled
+DIM SHARED logErr AS INTEGER ' set by the LogTrouble trap
 DIM SHARED seatWait AS DOUBLE
 DIM SHARED cratN AS INTEGER
 DIM SHARED cratX(1 TO MAXCRATERS) AS INTEGER, cratY(1 TO MAXCRATERS) AS INTEGER
@@ -144,7 +146,8 @@ DO WHILE i <= _COMMANDCOUNT
         IF turnTimeout < 2.0# THEN turnTimeout = 2.0#
     ELSEIF arg = "--seat-wait" AND i < _COMMANDCOUNT THEN
         i = i + 1: seatWait = VAL(COMMAND$(i))
-        IF seatWait < 0.0# THEN seatWait = 0.0#
+        ' Leave time for a WATCH that is already on its way
+        IF seatWait < 0.25# THEN seatWait = 0.25#
         IF seatWait > 60.0# THEN seatWait = 60.0#
     ELSEIF arg = "--input" AND i < _COMMANDCOUNT THEN
         i = i + 1: inPath = COMMAND$(i): inMode = IN_FILE
@@ -179,6 +182,10 @@ SELECT CASE mode
         PrintUsage
 END SELECT
 SYSTEM 0
+
+LogTrouble:
+logErr = ERR
+RESUME NEXT
 
 SUB PrintUsage
     PRINT "qbarrage NETPLAY (protocol v1)"
@@ -282,13 +289,29 @@ FUNCTION Pct$ (v AS DOUBLE)
     Pct$ = NumS$(tenths \ 10) + "." + NumS$(tenths MOD 10) + "%"
 END FUNCTION
 
-SUB AppendLog (lineText AS STRING)
-    IF LEN(logPath) = 0 THEN EXIT SUB
+FUNCTION TryLog% (lineText AS STRING)
+    ' Appends one line, or only opens the file when lineText is empty. An
+    ' untrapped file error would stop the whole server and wait for a key.
     DIM fh AS LONG
+    logErr = 0
+    ON ERROR GOTO LogTrouble
     fh = FREEFILE
     OPEN logPath FOR APPEND AS #fh
-    PRINT #fh, lineText
-    CLOSE #fh
+    IF logErr = 0 THEN
+        IF LEN(lineText) > 0 THEN PRINT #fh, lineText
+        CLOSE #fh
+    END IF
+    ON ERROR GOTO 0
+    TryLog% = (logErr = 0)
+END FUNCTION
+
+SUB AppendLog (lineText AS STRING)
+    ' The match matters more than its log: warn once and play on.
+    IF LEN(logPath) = 0 THEN EXIT SUB
+    IF NOT TryLog%(lineText) THEN
+        PRINT "WARNING: cannot write " + logPath + ", logging is off"
+        logPath = ""
+    END IF
 END SUB
 
 ' --- PEER ADDRESS EXTRACTION AND ACCEPT POLICY ---
@@ -375,6 +398,14 @@ FUNCTION RunPolicySelfTest% ()
     IF IsPeerAllowed%("TCP/IP:4000:192.168.1.999", POL_LAN) THEN ok = 0
     IF IsPeerAllowed%("TCP/IP:4000:203.0.113.9", POL_LAN) THEN ok = 0
     IF NOT IsPeerAllowed%("TCP/IP:4000:203.0.113.9", POL_INTERNET) THEN ok = 0
+    ' The Windows key table: digits, letters and editing keys, no arrows
+    DIM k AS LONG
+    IF ConsoleKey$(2, 0) <> "1" OR ConsoleKey$(11, 0) <> "0" THEN ok = 0
+    IF ConsoleKey$(30, 0) <> "a" OR ConsoleKey$(30, -1) <> "A" THEN ok = 0
+    IF ConsoleKey$(28, 0) <> CHR$(13) OR ConsoleKey$(14, 0) <> CHR$(8) THEN ok = 0
+    FOR k = 71 TO 83
+        IF ConsoleKey$(k, 0) <> "" THEN ok = 0
+    NEXT k
     IF ok THEN
         PRINT "NETPLAY POLICY SELFTEST PASS"
     ELSE
@@ -633,6 +664,7 @@ SUB CloseSlot (slot AS INTEGER)
     slotAddr(slot) = ""
     slotCmdSec(slot) = 0
     slotCmdCnt(slot) = 0
+    slotRest(slot) = ""
 END SUB
 
 FUNCTION NumS$ (v AS LONG)
@@ -661,6 +693,7 @@ SUB AdmitPlayer (slot AS INTEGER)
     seat = OpenSeat%
     IF matchActive OR seat = 0 THEN AdmitSpectator slot: EXIT SUB
     slotRole(slot) = seat
+    pName(seat) = "SYSOP-" + NumS$(seat) ' not the last player's name
     PRINT "[seat] slot=" + NumS$(slot) + " player=" + NumS$(seat)
     SendLine slot, "SEAT " + NumS$(seat)
 END SUB
@@ -809,9 +842,52 @@ FUNCTION ParseIntStrict% (s AS STRING, outVal AS LONG)
     ParseIntStrict% = -1
 END FUNCTION
 
+FUNCTION FireProblem$ (slot AS INTEGER, rest AS STRING, aVal AS LONG, pVal AS LONG)
+    ' Why this throw is refused, or "" with its angle and power.
+    DIM sp AS LONG, aStr AS STRING, pStr AS STRING
+    IF slotRole(slot) <> 1 AND slotRole(slot) <> 2 THEN
+        FireProblem$ = "spectators cannot fire"
+    ELSEIF NOT matchActive THEN
+        FireProblem$ = "match not active"
+    ELSEIF slotRole(slot) <> curP THEN
+        FireProblem$ = "not your turn"
+    ELSE
+        sp = INSTR(rest, " ")
+        IF sp = 0 THEN FireProblem$ = "usage: FIRE angle power": EXIT FUNCTION
+        aStr = LEFT$(rest, sp - 1)
+        pStr = _TRIM$(MID$(rest, sp + 1))
+        IF INSTR(pStr, " ") > 0 OR NOT ParseIntStrict%(aStr, aVal) OR NOT ParseIntStrict%(pStr, pVal) THEN
+            FireProblem$ = "angle and power must be integers"
+        ELSEIF aVal < 0 OR aVal > 90 OR pVal < 1 OR pVal > 100 THEN
+            FireProblem$ = "range: angle 0..90 power 1..100"
+        ELSE
+            FireProblem$ = ""
+        END IF
+    END IF
+END FUNCTION
+
 SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
     DIM raw AS STRING, cmd AS STRING, rest AS STRING, sp AS LONG
-    DIM nowSec AS LONG
+    DIM nowSec AS LONG, aVal AS LONG, pVal AS LONG
+    raw = _TRIM$(lineIn)
+    sp = INSTR(raw, " ")
+    IF sp > 0 THEN
+        cmd = UCASE$(LEFT$(raw, sp - 1))
+        rest = _TRIM$(MID$(raw, sp + 1))
+    ELSE
+        cmd = UCASE$(raw)
+        rest = ""
+    END IF
+
+    ' A legal throw always counts. Turns already limit how many there are,
+    ' and losing one to the rate limit would cost the player the turn.
+    IF cmd = "FIRE" THEN
+        IF FireProblem$(slot, rest, aVal, pVal) = "" THEN
+            ExecuteServerShot curP, CINT(aVal), CINT(pVal)
+            EXIT SUB
+        END IF
+    END IF
+
     nowSec = INT(TIMER)
     IF slotCmdSec(slot) <> nowSec THEN
         slotCmdSec(slot) = nowSec: slotCmdCnt(slot) = 0
@@ -821,17 +897,7 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
         SendLine slot, "ERR rate limit exceeded"
         EXIT SUB
     END IF
-
-    raw = _TRIM$(lineIn)
     IF LEN(raw) = 0 THEN EXIT SUB
-    sp = INSTR(raw, " ")
-    IF sp > 0 THEN
-        cmd = UCASE$(LEFT$(raw, sp - 1))
-        rest = _TRIM$(MID$(raw, sp + 1))
-    ELSE
-        cmd = UCASE$(raw)
-        rest = ""
-    END IF
 
     ' Acting like a player asks for a seat. Asking questions does not.
     IF slotRole(slot) = ROLE_PENDING THEN
@@ -897,30 +963,7 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
                 Broadcast "SAY " + _TRIM$(STR$(slotRole(slot))) + " " + rest
             END IF
         CASE "FIRE"
-            IF slotRole(slot) <> 1 AND slotRole(slot) <> 2 THEN
-                SendLine slot, "ERR spectators cannot fire"
-            ELSEIF NOT matchActive THEN
-                SendLine slot, "ERR match not active"
-            ELSEIF slotRole(slot) <> curP THEN
-                SendLine slot, "ERR not your turn"
-            ELSE
-                DIM sp2 AS LONG, aStr AS STRING, pStr AS STRING
-                DIM aVal AS LONG, pVal AS LONG
-                sp2 = INSTR(rest, " ")
-                IF sp2 = 0 THEN
-                    SendLine slot, "ERR usage: FIRE angle power"
-                ELSE
-                    aStr = LEFT$(rest, sp2 - 1)
-                    pStr = _TRIM$(MID$(rest, sp2 + 1))
-                    IF INSTR(pStr, " ") > 0 OR NOT ParseIntStrict%(aStr, aVal) OR NOT ParseIntStrict%(pStr, pVal) THEN
-                        SendLine slot, "ERR angle and power must be integers"
-                    ELSEIF aVal < 0 OR aVal > 90 OR pVal < 1 OR pVal > 100 THEN
-                        SendLine slot, "ERR range: angle 0..90 power 1..100"
-                    ELSE
-                        ExecuteServerShot curP, aVal, pVal
-                    END IF
-                END IF
-            END IF
+            SendLine slot, "ERR " + FireProblem$(slot, rest, aVal, pVal)
         CASE ELSE
             SendLine slot, "ERR unknown command"
     END SELECT
@@ -928,9 +971,11 @@ END SUB
 
 SUB FeedServerBytes (slot AS INTEGER, chunk AS STRING)
     ' Strips Telnet IAC sequences (0xFF) with proper 4-state FSM and
-    ' frames LF-terminated lines <= 120 bytes (capped per tick).
+    ' frames LF-terminated lines <= 120 bytes. One tick handles 4096 bytes;
+    ' the rest waits its turn.
     DIM i AS LONG, b AS INTEGER, lim AS LONG
     lim = LEN(chunk): IF lim > 4096 THEN lim = 4096
+    slotRest(slot) = MID$(chunk, lim + 1)
     FOR i = 1 TO lim
         IF slotH(slot) = 0 THEN EXIT SUB
         b = ASC(MID$(chunk, i, 1))
@@ -986,6 +1031,12 @@ END SUB
 
 SUB RunServer (portNum AS LONG, policy AS INTEGER)
     DIM hostH AS LONG
+    IF LEN(logPath) > 0 THEN
+        IF NOT TryLog%("") THEN
+            PRINT "ERROR: cannot write the log file " + logPath
+            SYSTEM 1
+        END IF
+    END IF
     hostH = _OPENHOST("TCP/IP:" + _TRIM$(STR$(portNum)))
     IF hostH = 0 THEN
         PRINT "ERROR: failed to open TCP host on port " + _TRIM$(STR$(portNum))
@@ -1025,6 +1076,9 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
                     IF slotH(k) = 0 THEN freeS = k: EXIT FOR
                 NEXT k
                 IF freeS = 0 THEN
+                    PRINT "[full] peer=" + addr
+                    chunk = "HELLO qbarrage 1" + CHR$(10) + "BYE server is full" + CHR$(10)
+                    PUT #conn, , chunk
                     CLOSE #conn
                 ELSE
                     CloseSlot freeS ' clears every per-connection field
@@ -1034,9 +1088,7 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
                     slotSince(freeS) = TIMER(.001)
                     PRINT "[accept] slot=" + NumS$(freeS) + " peer=" + addr
                     SendLine freeS, "HELLO qbarrage 1"
-                    IF seatWait > 0.0# THEN
-                        SendLine freeS, "INFO PLAY takes a seat, WATCH only looks. No answer in " + _TRIM$(STR$(seatWait)) + "s means PLAY."
-                    END IF
+                    SendLine freeS, "INFO PLAY takes a seat, WATCH only looks. No answer in " + _TRIM$(STR$(seatWait)) + "s means PLAY."
                 END IF
             END IF
         END IF
@@ -1076,9 +1128,10 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
                         Broadcast "BYE player " + _TRIM$(STR$(lostRole)) + " disconnected"
                         matchActive = 0: matchDone = -1
                     END IF
-                ELSE
-                    chunk = ""
-                    GET #slotH(k), , chunk
+                ELSEIF matchDone = 0 OR slotRole(k) <> ROLE_PENDING THEN
+                    ' A PLAY for the next match stays unread until it can count
+                    chunk = slotRest(k)
+                    IF LEN(chunk) = 0 THEN GET #slotH(k), , chunk
                     IF LEN(chunk) > 0 THEN FeedServerBytes k, chunk
                 END IF
             END IF
@@ -1099,7 +1152,11 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
             _DELAY 0.25
             FOR k = 1 TO MAXSLOTS
                 ' Someone who has not picked a role yet waits for the next match
-                IF keepAlive = 0 OR slotRole(k) <> ROLE_PENDING THEN CloseSlot k
+                IF slotRole(k) <> ROLE_PENDING THEN
+                    CloseSlot k
+                ELSEIF keepAlive = 0 THEN
+                    SendLine k, "BYE match complete": CloseSlot k
+                END IF
             NEXT k
             IF keepAlive THEN
                 matchSeed = ((matchSeed * 73 + 1337) MOD 89999) + 10000
@@ -1398,7 +1455,7 @@ FUNCTION TakeImpact% (rest AS STRING)
 END FUNCTION
 
 SUB CommitShot (rad AS INTEGER)
-    TraceClientShot shotP, shotA, shotPw
+    TraceClientShot shotP, shotA, shotPw, (rad > 0)
     IF rad > 0 THEN CarveCrater shotX, shotY, rad
     cliState = CS_IDLE ' the server says whose turn comes next
     shotStep = 3 ' draw once the record itself is shown
@@ -1541,31 +1598,38 @@ SUB PollTty
 END SUB
 
 SUB PollConsole
-    ' The Windows console reports key positions, read here as a US layout.
-    CONST ROWS = "1234567890-=  qwertyuiop[]  asdfghjkl;'` \zxcvbnm,./"
-    CONST UPPER = "!@#$%^&*()_+  QWERTYUIOP{}  ASDFGHJKL:~~ |ZXCVBNM<>?"
+    ' The Windows console reports key positions.
     DIM k AS LONG, n AS INTEGER, c AS STRING
     FOR n = 1 TO 64
         IF _CONSOLEINPUT = 0 THEN EXIT SUB
         k = _CINP
         IF ABS(k) = 42 OR ABS(k) = 54 THEN
             shiftOn = (k > 0)
-        ELSEIF k = 28 THEN
-            TypeKey 13
-        ELSEIF k = 14 THEN
-            TypeKey 8
-        ELSEIF k = 57 THEN
-            TypeKey 32
-        ELSEIF k >= 71 AND k <= 83 THEN
-            c = MID$("789-456+1230.", k - 70, 1)
-            TypeKey ASC(c)
-        ELSEIF k >= 2 AND k <= 53 THEN
-            IF shiftOn THEN c = MID$(UPPER, k - 1, 1) ELSE c = MID$(ROWS, k - 1, 1)
-            IF k = 40 AND shiftOn THEN c = CHR$(34)
-            IF c <> " " THEN TypeKey ASC(c)
+        ELSE
+            c = ConsoleKey$(k, shiftOn)
+            IF LEN(c) > 0 THEN TypeKey ASC(c)
         END IF
     NEXT n
 END SUB
+
+FUNCTION ConsoleKey$ (k AS LONG, shifted AS INTEGER)
+    ' The character at a key position of a US keyboard, or "". Codes 71 to 83
+    ' give "": the arrow keys and the number pad share them, and an arrow must
+    ' not type a digit into a throw.
+    CONST ROWS = "1234567890-=  qwertyuiop[]  asdfghjkl;'` \zxcvbnm,./"
+    CONST UPPER = "!@#$%^&*()_+  QWERTYUIOP{}  ASDFGHJKL:~~ |ZXCVBNM<>?"
+    DIM c AS STRING
+    ConsoleKey$ = ""
+    SELECT CASE k
+        CASE 14: ConsoleKey$ = CHR$(8)
+        CASE 28: ConsoleKey$ = CHR$(13)
+        CASE 57: ConsoleKey$ = " "
+        CASE 2 TO 53
+            IF shifted THEN c = MID$(UPPER, k - 1, 1) ELSE c = MID$(ROWS, k - 1, 1)
+            IF k = 40 AND shifted THEN c = CHR$(34)
+            IF c <> " " THEN ConsoleKey$ = c
+    END SELECT
+END FUNCTION
 
 SUB TypeKey (a AS INTEGER)
     DIM lineIn AS STRING
@@ -1659,30 +1723,42 @@ SUB ClearTrailGrid
     NEXT c
 END SUB
 
-SUB TraceClientShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
+SUB TraceClientShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER, landed AS INTEGER)
+    ' Dots along the throw, and a star where the server says it landed. The
+    ' first pass finds when the arc is closest to that point; the second one
+    ' draws no further than that.
     ClearTrailGrid
     DIM s AS DOUBLE, x0 AS DOUBLE, y0 AS DOUBLE, v AS DOUBLE, rad AS DOUBLE
-    DIM t AS DOUBLE, nx AS DOUBLE, ny AS DOUBLE, gc AS INTEGER, gr AS INTEGER
+    DIM t AS DOUBLE, nx AS DOUBLE, ny AS DOUBLE, d AS DOUBLE, best AS DOUBLE
+    DIM tEnd AS DOUBLE, tBest AS DOUBLE, pass AS INTEGER
     IF seat = 1 THEN s = 1.0# ELSE s = -1.0#
     x0 = pX(seat) + s * 8.0#: y0 = pY(seat) + 14.0#
     v = VMAX * pwr / 100.0#: rad = ang * PI / 180.0#
-    t = DT
-    DO WHILE t < 10.0#
-        nx = x0 + s * v * COS(rad) * t + 0.5# * wind * t * t
-        ny = y0 + v * SIN(rad) * t - 0.5# * GRAV * t * t
-        IF nx < 0 OR nx >= SCRW OR ny < 0 THEN EXIT DO
-        gc = INT((nx - 10) / 10.0#): gr = INT(ny / 24.0#)
-        IF gc >= 0 AND gc <= 61 AND gr >= 0 AND gr <= 13 THEN
-            trailGrid(gc, gr) = 1
-        END IF
-        IF ny < SCRH THEN
-            IF sky(INT(nx), INT(ny)) > 0 THEN
-                IF gc >= 0 AND gc <= 61 AND gr >= 0 AND gr <= 13 THEN trailGrid(gc, gr) = 2
-                EXIT DO
+    best = 1E12: tEnd = 15.0#
+    FOR pass = 1 TO 2
+        t = DT
+        DO WHILE t <= tEnd
+            nx = x0 + s * v * COS(rad) * t + 0.5# * wind * t * t
+            ny = y0 + v * SIN(rad) * t - 0.5# * GRAV * t * t
+            IF nx < 0 OR nx >= SCRW OR ny < 0 THEN EXIT DO
+            IF pass = 2 THEN
+                MarkTrail nx, ny, 1
+            ELSE
+                d = (nx - shotX) * (nx - shotX) + (ny - shotY) * (ny - shotY)
+                IF d <= best THEN best = d: tBest = t
             END IF
-        END IF
-        t = t + DT * 2.0#
-    LOOP
+            t = t + DT
+        LOOP
+        IF landed THEN tEnd = tBest
+    NEXT pass
+    IF landed THEN MarkTrail shotX, shotY, 2
+END SUB
+
+SUB MarkTrail (x AS DOUBLE, y AS DOUBLE, mark AS INTEGER)
+    ' The map samples x = 10, 20, ... and y = 0, 24, ...; use the nearest.
+    DIM gc AS INTEGER, gr AS INTEGER
+    gc = INT((x - 10.0#) / 10.0# + 0.5#): gr = INT(y / 24.0# + 0.5#)
+    IF gc >= 0 AND gc <= 61 AND gr >= 0 AND gr <= 13 THEN trailGrid(gc, gr) = mark
 END SUB
 
 SUB PrintLocalAsciiMap
@@ -1696,12 +1772,12 @@ SUB PrintLocalAsciiMap
         FOR col = 0 TO 61
             wx = col * 10 + 10
             ch = " "
-            IF ABS(wx - pX(1)) <= 6 AND ABS(wy - pY(1)) <= 14 THEN
+            IF trailGrid(col, row) = 2 THEN
+                ch = "*" ' on top, so a direct hit shows
+            ELSEIF ABS(wx - pX(1)) <= 6 AND ABS(wy - pY(1)) <= 14 THEN
                 ch = "1"
             ELSEIF ABS(wx - pX(2)) <= 6 AND ABS(wy - pY(2)) <= 14 THEN
                 ch = "2"
-            ELSEIF trailGrid(col, row) = 2 THEN
-                ch = "*"
             ELSEIF wy < SCRH THEN
                 IF sky(wx, wy) > 0 THEN
                     ch = "#"

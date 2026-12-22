@@ -39,10 +39,12 @@ A new connection holds no seat. It becomes a player or a spectator once:
 - `PLAY`, `NAME`, `FIRE` or `SAY` takes the next free seat at once and gets `SEAT n`.
 - `WATCH` becomes a spectator at once and gets `SPEC`.
 - `HELP`, `PING`, `STATUS` and `MAP` do not decide anything.
-- With no decision after 3 seconds the server treats the connection as a player, so plain telnet works without typing anything first. `--seat-wait` sets the time (0 to 60 seconds).
+- With no decision after 3 seconds the server treats the connection as a player, so plain telnet works without typing anything first. `--seat-wait` sets the time (0.25 to 60 seconds; the minimum leaves a `WATCH` time to arrive).
 - If both seats are taken, a would-be player becomes a spectator.
 
-Only seated players start a round, and only a seated player leaving ends the match. The server has 8 connection slots and keeps one for each seat, so at most 6 spectators fit (7 with `--vs-ai`); the next one gets `BYE spectator seats are full`.
+Only seated players start a round, and only a seated player leaving ends the match. The server has 8 connection slots and keeps one for each seat, so at most 6 spectators fit (7 with `--vs-ai`); the next one gets `BYE spectator seats are full`. A connection beyond the 8 slots gets `HELLO` and `BYE server is full`.
+
+With `--keep-alive` the server starts over after each match. Players and spectators are closed with `BYE`; a connection that has not picked a role yet stays, and its next command counts for the new match. A name belongs to the player who set it, not to the seat.
 
 ## State snapshot
 
@@ -74,6 +76,7 @@ A receiver that stops reading is dropped, not waited for: when a socket's send b
 ## Rules
 
 - Unknown commands, out-of-range numbers, lines over 120 bytes and non-printable bytes get `ERR` and are otherwise ignored. Telnet negotiation bytes (IAC sequences, `0xFF`) are discarded before line framing.
+- Each connection may send 30 lines per clock second. Further lines in that second get `ERR rate limit exceeded` and are ignored. A legal `FIRE` on the player's own turn is never limited. After any `ERR` to a `FIRE`, it is still that player's turn unless a `TURN` line says otherwise, so an agent should wait a second and send again.
 - A player who does not fire within 60 seconds of `TURN` forfeits the turn.
 - Default host policy is loopback-only (see the README): peers whose address is not `127.0.0.1` or `::1` are closed before `HELLO`. `--lan` allows RFC1918 private addresses plus loopback; `--internet` accepts any peer and prints an explicit cleartext warning. For remote play use the tunnel in [remote-play.md](remote-play.md) instead; it carries this protocol unchanged.
 - Spectators receive all game-state broadcasts (`SKY`, `POS`, `WIND`, `TURN`, `SHOT`, `IMPACT`, `CRATER`, `SCORE`, `SAY`, `BYE`) and may send `MAP`, `HELP`, `PING`, or `QUIT`, but `FIRE` and `SAY` return `ERR`.
@@ -93,4 +96,6 @@ A receiver that stops reading is dropped, not waited for: when a socket's send b
 
 Every record is checked for its fields, ranges and place in the sequence before it changes the terrain, the turn or the screen. A throw is drawn only once its `SHOT`, `IMPACT` and `CRATER` all agree. Anything malformed, unknown or longer than 120 bytes ends the session with `PROTOCOL ERROR` and exit code 3. Remote text is shown with every non-printable byte replaced by `?`, so a server cannot send terminal control codes to the screen.
 
-Input options: `--input file` reads commands appended to a file (for scripts), and `--line-input` waits for a full line only on your throw. On Linux and macOS the client switches the terminal to unbuffered input with `stty` and restores it on exit. On Windows it reads key positions as a US keyboard; with another layout use `--line-input`.
+Input options: `--input file` reads commands appended to a file (for scripts), and `--line-input` waits for a full line only on your throw. On Linux and macOS the client switches the terminal to unbuffered input with `stty` and restores it on exit. On Windows it reads key positions as a US keyboard; with another layout use `--line-input`. Digits come from the top row there: the number pad shares its key codes with the arrow keys, so both are ignored.
+
+The skyline shows `.` along the last throw and `*` where the server says it landed, also on top of a player.

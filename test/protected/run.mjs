@@ -62,12 +62,19 @@ try {
   // Certificates: ours, and a stranger's CA for the same name
   const certs = text("tools/protected/make-certs.sh");
   put("relay", "/make-certs.sh", certs);
-  sh("relay", `mkdir -p /ours /stranger && cd /ours && sh /make-certs.sh ${HOST} 1 && cd /stranger && sh /make-certs.sh ${HOST} 1`);
-  const give = (dir, files) => {
-    for (const f of files) put("friend", `${dir}/${f}`, sh("relay", `cat ${dir}/${f}`).out);
+  sh("relay", `mkdir -p /ours /stranger && cd /ours && DAYS=1 sh /make-certs.sh ${HOST} ann && DAYS=1 sh /make-certs.sh --add bo && cd /stranger && DAYS=1 sh /make-certs.sh ${HOST} eve`);
+  const sums = () => sh("relay", "cd /ours && find . -type f | sort | xargs sha256sum").out;
+  const kept = sums();
+  for (const [args, reason] of [[`${HOST} cy`, /exists; a new CA/], ["--add ann", /ann already exists/], ["--add ../x", /friend's name/], ["--add cy cy", /listed twice/], [HOST, /usage/]]) {
+    const r = sh("relay", `cd /ours && sh /make-certs.sh ${args}`, { ok: false });
+    check(r.code !== 0 && reason.test(r.out) && sums() === kept, `make-certs refuses "${args}" and changes nothing`, r.out);
+  }
+  const give = (from, to) => {
+    for (const f of ["ca.pem", "friend.pem", "friend.key"]) put("friend", `${to}/${f}`, sh("relay", `cat ${from}/${f}`).out);
   };
-  give("/ours", ["ca.pem", "friend.pem", "friend.key"]);
-  give("/stranger", ["ca.pem", "friend.pem", "friend.key"]);
+  give("/ours/ann", "/ours");
+  give("/ours/bo", "/bo");
+  give("/stranger/eve", "/stranger");
 
   // The same match on the plain local route and on the protected route
   const serve = "--serve 4000 --seed 42424 --vs-ai 2 --keep-alive";
@@ -115,6 +122,7 @@ try {
   const classic = friendConf.replace(":4433", ":4434");
   const open = tryRoute("/ours", friendConf);
   check(open.got.includes("HELLO") && !open.quiet, "control: the good route answers, and the game logs the visit", `${open.got}\nquiet=${open.quiet}\n${open.log}\n${heard()}`);
+  check(tryRoute("/bo", friendConf).got.includes("HELLO"), "a friend added later gets in with their own certificate");
   check(tryRoute("/ours", classic.replace(HYBRID, "curves = X25519")).got.includes("HELLO"), "control: the classic relay works for a classic friend");
   refused("a host without the hybrid group", /alert handshake failure|handshake_failure|handshake failure/i, tryRoute("/ours", classic));
   refused("a host from an unknown CA", /certificate verify failed|CERT: Pre-verification error/i, tryRoute("/stranger", friendConf));

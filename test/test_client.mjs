@@ -203,6 +203,40 @@ async function watcher() {
   }, { mode: "--watch" });
 }
 
+// The star marks the point the server reported, also on a player, and the
+// trail ends there. Columns stand for x = 10, 20, ... and rows for y = 0, 24, ...
+async function landingMark() {
+  const hit = (shot, x, y, what, r) => [`SHOT ${shot}`, `IMPACT ${x} ${y} ${what}`, ...(r ? [`CRATER ${x} ${y} 12`] : [])];
+  const cases = [
+    { shot: hit("1 45 87", 540, 158, "PLAYER 2", true), star: [53, 7] },
+    { shot: hit("1 45 60", 358, 89, "SKY", true), star: [35, 4] },
+    { shot: hit("2 45 100", -1, 40, "OFF", false), star: null },
+  ];
+  await session("landing mark", ["--input", "@input"], async (c) => {
+    c.send(...START);
+    let n = 1;
+    await c.until(() => c.out().split("+--- SKYLINE").length === n + 1, "first map");
+    for (const { shot, star } of cases) {
+      c.send(...shot, "TURN 2");
+      n++;
+      await c.until(() => c.out().split("+--- SKYLINE").length === n + 1 && c.out().includes("< TURN 2", c.out().lastIndexOf("+--- SKYLINE")), "map after the throw");
+      const rows = c.out().slice(c.out().lastIndexOf("+--- SKYLINE")).split(/\r?\n/).slice(1, 15).map((l) => l.slice(1, 63));
+      check(rows.length === 14 && rows.every((r) => r.length === 62), "a complete map");
+      const found = [];
+      let dots = 0;
+      rows.forEach((r, i) => [...r].forEach((ch, x) => {
+        if (ch === "*") found.push([x, 13 - i]);
+        if (ch === ".") dots++;
+        if (star && ch === ".") check(x <= star[0], `trail stops at the landing point:\n${rows.join("\n")}`);
+      }));
+      check(JSON.stringify(found) === JSON.stringify(star ? [star] : []), `star at ${JSON.stringify(found)}, not ${JSON.stringify(star)}:\n${rows.join("\n")}`);
+      check(dots > 0, "a trail is drawn");
+    }
+    c.send("BYE done");
+    await c.exit();
+  });
+}
+
 // A real terminal: the draft survives incoming lines and nothing blocks.
 async function realTerminal() {
   if (process.platform === "win32") return "skipped on Windows (no terminal in this test)";
@@ -238,7 +272,7 @@ async function realTerminal() {
 }
 
 try {
-  const jobs = [normalDuel(false), normalDuel(true), hostileText(), fragmented(), endlessLine(), watcher(), realTerminal()];
+  const jobs = [normalDuel(false), normalDuel(true), hostileText(), fragmented(), endlessLine(), watcher(), realTerminal(), landingMark()];
   const refusals = Object.entries(malformed);
   // A few at a time keeps small CI machines responsive
   const batches = [];
@@ -256,7 +290,7 @@ try {
     console.error("CLIENT TESTS FAIL:\n" + failed.join("\n"));
     process.exitCode = 1;
   } else {
-    console.log(`CLIENT TESTS PASS (duel plain and color, hostile text, fragments, watcher, ${total + 1} refused streams; ${results[6].value})`);
+    console.log(`CLIENT TESTS PASS (duel plain and color, hostile text, fragments, watcher, landing mark, ${total + 1} refused streams; ${results[6].value})`);
   }
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

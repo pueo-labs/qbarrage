@@ -20,10 +20,17 @@ The relays end the encryption: the text is readable on the friend's machine, and
 
 Both sides need stunnel 5.74 or later running with OpenSSL 3.5 or later (`stunnel -version` shows both). An older one stops with an error about the unknown group. It does not fall back.
 
-1. **Host, certificates:** in an empty private folder run `sh make-certs.sh your.host.name` from [tools/protected/](../tools/protected/). It makes a private CA and one certificate each for the host and a friend, valid for 30 days. Keep `ca.key` and `host.key` to yourself. Give the friend `ca.pem`, `friend.pem` and `friend.key` in a way you trust.
+1. **Host, certificates:** in an empty private folder run `sh make-certs.sh your.host.name ann bo` with the script from [tools/protected/](../tools/protected/). It makes a private CA, the host's certificate and one folder per friend, valid for 30 days (`DAYS=7` in front changes that). Keep `ca.key` and `host.key` to yourself. Give each friend the three files in their own folder in a way you trust.
 2. **Host, relay:** put [host.conf](../tools/protected/host.conf) next to the certificates, set `GAMEHOST`, and run `stunnel host.conf`. Open only port 4433 to the outside.
 3. **Host, game:** keep port 4000 unreachable from other devices, as described below.
-4. **Friend:** put [friend.conf](../tools/protected/friend.conf) next to the three files, set `HOSTNAME` in both places, run `stunnel friend.conf`, then `netplay --join 127.0.0.1:4001`.
+4. **Friend:** put [friend.conf](../tools/protected/friend.conf) next to your three files, set `HOSTNAME` in both places, run `stunnel friend.conf`, then `netplay --join 127.0.0.1:4001`.
+
+### Let someone in later, or shut someone out
+
+- **Add:** in the same folder run `sh make-certs.sh --add cy` and give Cy the new folder. The host relay keeps running. The CA itself still ends 30 days after you made it, and every certificate with it.
+- **Remove:** there is no revocation list here. A certificate works until it expires, as long as the host trusts the CA that issued it. To shut one friend out, run the script in a new empty folder for everyone who stays, hand out the new folders and restart the host relay with the new files.
+
+The script never overwrites a CA or a friend's folder, because replacing the CA locks everyone out.
 
 ## Keep the raw port closed
 
@@ -39,8 +46,9 @@ If you can do neither, play locally. Do not use `--internet` with the tunnel: it
 `node test/protected/run.mjs build/netplay` builds throwaway containers with one-day certificates and removes them afterwards. CI runs it on Linux. It shows that:
 
 - a player and a watcher receive exactly the same lines on the local and the protected route for the same seed and throws;
+- a friend added later gets in with their own certificate, and the certificate script refuses to overwrite what exists;
 - the friend's container cannot open the raw game port, while the relay can;
 - the connection uses TLS 1.3 with `X25519MLKEM768`;
 - a host from another CA, a host with another name, a host without the hybrid group and a friend without a certificate are all refused. In each case the client receives nothing and the game sees no connection, so there is no silent retry in plain text.
 
-It does not test a real internet path, a router, stunnel on Windows or macOS, or certificate renewal and withdrawal. To shut out one friend, make new certificates for everyone else.
+It does not test a real internet path, a router, stunnel on Windows or macOS, or certificate renewal and withdrawal.

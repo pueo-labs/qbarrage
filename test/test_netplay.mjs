@@ -222,22 +222,26 @@ async function testProtocolAndFuzz() {
 
     // Malformed lines -> ERR and server stays alive
     const badInputs = [
-      ["BOGUS 123\n", "unknown cmd"],
-      ["FIRE 95 50\n", "angle > 90"],
-      ["FIRE 45 0\n", "power < 1"],
-      ["FIRE abc 50\n", "non-int fire"],
-      ["SAY " + "A".repeat(130) + "\n", ">120 byte line"],
-      ["SAY hi\x07there\n", "non-printable BEL char"],
-      ["SAY \x1b[31mred\n", "ANSI escape injection"],
-      ["NAME a\x00b\n", "NUL byte injection"],
+      ["BOGUS 123\n", "unknown command"],
+      ["FIRE 95 50\n", "range: angle 0..90 power 1..100"],
+      ["FIRE 45 0\n", "range: angle 0..90 power 1..100"],
+      ["FIRE abc 50\n", "angle and power must be integers"],
+      ["FIRE 45\n", "usage: FIRE angle power"],
+      ["FIRE 45 50 60\n", "angle and power must be integers"],
+      ["SAY " + "A".repeat(130) + "\n", "line exceeds 120 bytes"],
+      ["SAY hi\x07there\n", "non-printable byte in line"],
+      ["SAY \x1b[31mred\n", "non-printable byte in line"],
+      ["NAME a\x00b\n", "non-printable byte in line"],
     ];
-    for (const [payload, label] of badInputs) {
+    for (const [payload, why] of badInputs) {
+      const from = c1.all.length;
       c1.sendRaw(payload);
-      await c1.waitFor((l) => l.startsWith("ERR "), `ERR on ${label}`);
+      await c1.until(() => c1.all.length > from, `reply to ${JSON.stringify(payload)}`);
+      check(c1.all[from] === `ERR ${why}`, `${JSON.stringify(payload)} got "${c1.all[from]}", not "ERR ${why}"`);
     }
     // Out-of-turn fire from seat 2
     c2.sendRaw("FIRE 45 50\n");
-    await c2.waitFor((l) => l.startsWith("ERR "), "ERR on out-of-turn fire");
+    await c2.waitFor((l) => l === "ERR not your turn", "ERR on out-of-turn fire");
 
     // Valid FIRE from seat 1 -> SHOT, IMPACT, CRATER/OFF, TURN 2 received by all including spectator
     c1.sendRaw("FIRE 45 55\n");
@@ -398,11 +402,12 @@ async function testRealBotVsTelnetMatch() {
     botProc = spawn(NETPLAY, ["--bot", `127.0.0.1:${port}`, "--tier", "3"], {
       stdio: ["ignore", "pipe", "pipe"],
     });
+    const botExit = new Promise((r) => botProc.on("exit", r));
 
     await human.waitFor((l) => l === "SKYEND", "match SKYEND");
     let finished = false;
     let turns = 0;
-    while (!finished && turns < 20) {
+    while (!finished && turns < 60) {
       const ev = await human.waitFor(
         (l) => l === "TURN 1" || l.startsWith("BYE "),
         "TURN 1 or BYE",
@@ -415,9 +420,11 @@ async function testRealBotVsTelnetMatch() {
       turns++;
       human.sendRaw(`FIRE ${45 + (turns % 15)} ${50 + ((turns * 7) % 35)}\n`);
     }
-    if (!finished) {
-      await human.waitFor((l) => l.startsWith("BYE "), "final BYE", 6000);
-    }
+    // A bot that crashed or stayed silent also ends the match, so look closer
+    check(human.all.at(-1) === "BYE match complete", `match played to its end, not "${human.all.at(-1)}"`);
+    const throws = human.all.filter((l) => l.startsWith("SHOT 2 ")).length;
+    check(throws >= 1 && throws >= turns - 1, `the bot threw ${throws} times in ${turns} turns`);
+    check((await Promise.race([botExit, sleep(4000)])) === 0, "bot exits cleanly after BYE");
     console.log(`[ok] full TCP match (telnet client vs BASIC --bot client) completed cleanly in ${turns} player turns`);
   } finally {
     human.close();
@@ -529,6 +536,180 @@ async function testArenaBench() {
   console.log(`[ok] arena benchmark: paired seats, interval, tier order; ${stalled} of ${played} even rounds unfinished`);
 }
 
+// Runs one server and hands out clients; everything is closed at the end.
+async function withServer(port, args, fn) {
+  const srv = await startServer(["--serve", String(port), ...args]);
+  const all = [];
+  const join = async (first = "", opts = {}) => {
+    const c = new LineClient(port);
+    all.push(c);
+    await c.connect();
+    if (first) c.sendRaw(first + "\n");
+    if (opts.wait) await c.waitFor((l) => l === opts.wait, `${first} -> ${opts.wait}`);
+    return c;
+  };
+  try {
+    await fn(join, srv);
+  } finally {
+    all.forEach((c) => c.close());
+    srv.proc.kill();
+  }
+}
+
+async function testLogTrouble() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qbarrage-log-"));
+  try {
+    // A log that cannot be opened is reported before anyone connects
+    const bad = spawn(NETPLAY, ["--serve", "41981", "--log", path.join(dir, "missing", "a.log")], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    bad.stdout.on("data", (d) => (out += d));
+    const code = await Promise.race([new Promise((r) => bad.on("exit", r)), sleep(4000).then(() => "still running")]);
+    bad.kill();
+    check(code === 1 && out.includes("ERROR: cannot write the log file"), `unusable log at start: exit ${code}, ${out}`);
+
+    // A log that fails later is switched off, and the match goes on
+    const file = path.join(dir, "b.log");
+    await withServer(41982, ["--seed", "42", "--log", file], async (join, srv) => {
+      const p1 = await join("PLAY", { wait: "SEAT 1" });
+      const p2 = await join("PLAY", { wait: "SEAT 2" });
+      await p1.waitFor((l) => l === "TURN 1", "first turn");
+      check(fs.readFileSync(file, "utf8").startsWith("ROUND 1"), "log starts with the round");
+      fs.rmSync(file);
+      fs.mkdirSync(file);
+      p1.sendRaw("FIRE 5 100\n");
+      await p2.waitFor((l) => l === "TURN 2", "match goes on without its log");
+      p2.sendRaw("FIRE 5 100\n");
+      await p1.waitFor((l) => l === "TURN 1", "and on");
+      check(srv.getOut().split("logging is off").length === 2, `one warning: ${srv.getOut()}`);
+    });
+    console.log("[ok] log: refused at start when unusable, switched off with one warning when it fails later");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function testRateLimitSparesThrows() {
+  await withServer(41983, ["--seed", "42"], async (join) => {
+    const p1 = await join("PLAY", { wait: "SEAT 1" });
+    const p2 = await join("PLAY", { wait: "SEAT 2" });
+    await p1.waitFor((l) => l === "TURN 1", "first turn");
+    // 90 lines cannot fit in two clock seconds' worth of 30
+    p1.sendRaw("PING\n".repeat(90) + "FIRE 5 100\n");
+    await p2.waitFor((l) => l === "SHOT 1 5 100", "a legal throw survives the rate limit");
+    check(p1.all.includes("ERR rate limit exceeded"), "control: the limit was reached");
+    // Refused throws still count against it
+    p1.sendRaw("FIRE 5 100\n".repeat(90));
+    await p1.until(() => p1.all.filter((l) => /^ERR (not your turn|rate limit)/.test(l)).length >= 90 + 30, "every line answered");
+    check(p1.all.filter((l) => l === "ERR not your turn").length <= 60, "illegal throws are limited");
+  });
+  console.log("[ok] rate limit: spares a legal throw, still stops a flood");
+}
+
+async function testAgentRetries() {
+  const got = [];
+  const server = net.createServer((s) => {
+    let buf = "";
+    s.on("error", () => {});
+    s.on("data", (d) => {
+      buf += d;
+      const parts = buf.split("\n");
+      buf = parts.pop();
+      for (const l of parts) {
+        if (!l.startsWith("FIRE")) continue;
+        got.push(l);
+        const [, a, p] = l.split(" ");
+        s.write(got.length === 1 ? "ERR rate limit exceeded\n" : `SHOT 1 ${a} ${p}\nIMPACT 640 5 OFF\nTURN 2\nBYE match complete\n`);
+      }
+    });
+    s.write("HELLO qbarrage 1\nSEAT 1\nSEED 7\nROUND 1\nSKY 0 640 90\nSKYEND\nPOS 1 100 90\nPOS 2 540 90\nWIND 0\nSCORE 0 0\nTURN 1\n");
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const ag = spawn(process.execPath, ["tools/example-agent/agent.mjs", "127.0.0.1", String(server.address().port)], { stdio: "ignore" });
+  const code = await Promise.race([new Promise((r) => ag.on("exit", r)), sleep(6000).then(() => "still waiting")]);
+  ag.kill();
+  server.close();
+  check(code === 0 && got.length === 2 && got[0] === got[1], `agent repeats a refused throw once: exit ${code}, ${got}`);
+  console.log("[ok] reference agent repeats a refused throw");
+}
+
+async function testQuickWatcherIsNotSeated() {
+  await withServer(41984, ["--seat-wait", "0", "--vs-ai", "1"], async (join) => {
+    const w = await join("");
+    await sleep(60);
+    w.sendRaw("WATCH\n");
+    await w.waitFor((l) => l === "SPEC", "a watcher gets time to say so with --seat-wait 0");
+    const silent = await join("");
+    await silent.waitFor((l) => l === "SEAT 1", "silence still means PLAY");
+  });
+  console.log("[ok] --seat-wait 0 leaves a watcher time to answer");
+}
+
+async function testFullHouse() {
+  await withServer(41985, ["--seat-wait", "30"], async (join) => {
+    for (let i = 0; i < 6; i++) await join("WATCH", { wait: "SPEC" });
+    await join("PLAY", { wait: "SEAT 1" });
+    await join("PLAY", { wait: "SEAT 2" });
+    const ninth = await join("");
+    await ninth.until(() => ninth.closed, "ninth connection closed");
+    check(ninth.all.join("|") === "HELLO qbarrage 1|BYE server is full", `ninth is told why: ${ninth.all}`);
+  });
+  console.log("[ok] a ninth connection hears that the server is full");
+}
+
+// Straight up at power 1 comes down on the thrower's own rooftop.
+const SELF_HIT = "FIRE 90 1\n";
+
+async function testKeepAliveQueue() {
+  let inconclusive = 0;
+  for (let round = 0; ; round++) {
+    let verdict = "";
+    await withServer(41986, ["--vs-ai", "1", "--win-score", "1", "--keep-alive", "--seat-wait", "60", "--seed", "42"], async (join) => {
+      const p = await join("PLAY", { wait: "SEAT 1" });
+      const next = await join("");
+      await next.waitFor((l) => l === "HELLO qbarrage 1", "next player connected");
+      await p.waitFor((l) => l === "TURN 1", "first match");
+      p.sendRaw(SELF_HIT);
+      next.sendRaw("PLAY\n");
+      await p.waitFor((l) => l === "BYE match complete", "first match ends");
+      await next.until(() => next.closed || next.all.includes("TURN 1"), "next player hears something");
+      verdict = !next.all.includes("TURN 1") ? "dropped" : next.all.includes("SPEC") ? "early" : "played";
+      check(verdict !== "dropped", `a PLAY sent as a match ends must not be dropped: ${next.all}`);
+    });
+    // PLAY read just before the throw joins the running match as a watcher
+    if (verdict === "played" && round >= 2) break;
+    if (verdict === "early" && ++inconclusive > 8) throw new Error("the end of the match was never hit");
+  }
+  console.log("[ok] keep-alive: a PLAY sent as a match ends counts for the next one");
+}
+
+async function testNameLeavesWithPlayer() {
+  await withServer(41987, ["--win-score", "1", "--seed", "42"], async (join) => {
+    const ann = await join("NAME Ann", { wait: "INFO P1 IS Ann" });
+    ann.sendRaw("QUIT\n");
+    await ann.until(() => ann.closed, "Ann leaves before the match");
+    const p1 = await join("PLAY", { wait: "SEAT 1" });
+    const p2 = await join("PLAY", { wait: "SEAT 2" });
+    await p1.waitFor((l) => l === "TURN 1", "first turn");
+    p1.sendRaw("FIRE 5 100\n");
+    await p2.waitFor((l) => l === "TURN 2", "second turn");
+    p2.sendRaw(SELF_HIT);
+    const won = await p1.waitFor((l) => l.startsWith("INFO MATCH WINNER"), "a winner");
+    check(won === "INFO MATCH WINNER PLAYER 1 (SYSOP-1)", `the seat forgets Ann: ${won}`);
+  });
+  console.log("[ok] a player's name leaves with the player");
+}
+
+async function testLongBurst() {
+  await withServer(41988, ["--seat-wait", "30"], async (join) => {
+    const c = await join("");
+    await c.waitFor((l) => l.startsWith("INFO PLAY"), "greeting");
+    c.sendRaw(("x".repeat(3000) + "\n").repeat(6) + "PING\n");
+    await c.waitFor((l) => l === "PONG", "the end of an 18 KB burst is still read");
+    check(c.all.filter((l) => l === "ERR line exceeds 120 bytes").length === 6, "each long line is answered once");
+  });
+  console.log("[ok] a burst larger than one read loses nothing");
+}
+
 async function main() {
   // Each suite owns its port and server process, so they run side by side.
   const results = await Promise.allSettled([
@@ -540,6 +721,14 @@ async function main() {
     testWatchersNeverPlay(),
     testSeatsStayReserved(),
     testExampleAgentVsServerAiAndKeepAlive(),
+    testLogTrouble(),
+    testRateLimitSparesThrows(),
+    testAgentRetries(),
+    testQuickWatcherIsNotSeated(),
+    testFullHouse(),
+    testKeepAliveQueue(),
+    testNameLeavesWithPlayer(),
+    testLongBurst(),
   ]);
   const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);
   if (failed.length > 0) throw new Error(failed.join("\n"));

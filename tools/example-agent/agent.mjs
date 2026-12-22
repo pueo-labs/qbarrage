@@ -22,6 +22,8 @@ const pos = { 1: { x: 80, y: 120 }, 2: { x: 560, y: 120 } };
 let seat = 0;
 let wind = 0;
 let turnCount = 0;
+let pending = ""; // a throw the server has not answered yet
+let tries = 0;
 
 function clearSky() {
   sky.fill(0);
@@ -149,7 +151,22 @@ function handleLine(line) {
     turnCount++;
     const { ang, pwr } = chooseShot();
     console.log(`[agent] turn ${turnCount}: FIRE ${ang} ${pwr} (wind=${wind})`);
-    sock.write(`FIRE ${ang} ${pwr}\n`);
+    pending = `FIRE ${ang} ${pwr}\n`;
+    tries = 1;
+    sock.write(pending);
+  } else if (cmd === "TURN" || cmd === "SHOT") {
+    pending = "";
+  } else if (cmd === "ERR") {
+    console.log(`[agent] server: ${line}`);
+    // Without a retry, one refused throw would cost the whole turn
+    if (pending && tries < 4) {
+      const again = pending;
+      setTimeout(() => {
+        if (pending !== again || sock.destroyed) return;
+        tries++;
+        sock.write(again);
+      }, 1100);
+    }
   } else if (cmd === "SCORE") {
     console.log(`[agent] score ${parts[1]} - ${parts[2]}`);
   } else if (cmd === "BYE") {

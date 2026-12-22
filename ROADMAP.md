@@ -152,6 +152,13 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - **Logs and docs:** the match log says when it is full or could not be saved, and the auditor reads included files.
 - `test/test_window.sh` plays the real window by keyboard and mouse in Linux CI. The game driver now covers the special disks, typed numbers, fresh rounds and the match log.
 
+## Wave 19: fixes from an independent review of network play (done)
+
+- **Server:** a log that cannot be written no longer freezes the match, the rate limit never swallows a legal throw, `--seat-wait 0` cannot seat a watcher, a full server says so, a `PLAY` sent as a match ends counts for the next one, names leave with their players, and a burst larger than one read loses nothing.
+- **Client:** arrow keys no longer type digits on Windows, and the `*` marks the point the server reported. The reference agent repeats a refused throw.
+- **Protected route:** certificates for several friends, one folder each. The script refuses to overwrite a CA and works in Git Bash.
+- **Tests:** a regression test for each point that a test can reach, and the bot match now fails if the bot never throws or the match ends early.
+
 ## Still open
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).
