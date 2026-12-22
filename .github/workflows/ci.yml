@@ -22,10 +22,6 @@ jobs:
     # tools/package.mjs checks the result. Review by Dec 31, 2027.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -66,12 +62,6 @@ jobs:
       - name: Pack a ready-to-play archive and run what is in it
         run: node tools/package.mjs "$HOME/tools/qb64pe"
 
-      - name: Record where the archive was built
-        if: github.event_name == 'push'
-        uses: actions/attest@v4
-        with:
-          subject-path: dist/*
-
       - name: Upload the archive
         uses: actions/upload-artifact@v7
         with:
@@ -81,10 +71,6 @@ jobs:
   verify-macos:
     runs-on: macos-latest
     timeout-minutes: 40
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -110,12 +96,6 @@ jobs:
       - name: Pack a ready-to-play archive and run what is in it
         run: node tools/package.mjs "$HOME/tools/qb64pe"
 
-      - name: Record where the archive was built
-        if: github.event_name == 'push'
-        uses: actions/attest@v4
-        with:
-          subject-path: dist/*
-
       - name: Upload the archive
         uses: actions/upload-artifact@v7
         with:
@@ -125,10 +105,6 @@ jobs:
   verify-windows:
     runs-on: windows-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -156,14 +132,31 @@ jobs:
         shell: pwsh
         run: node tools/package.mjs "$env:USERPROFILE\tools\qb64pe"
 
-      - name: Record where the archive was built
-        if: github.event_name == 'push'
-        uses: actions/attest@v4
-        with:
-          subject-path: dist/*
-
       - name: Upload the archive
         uses: actions/upload-artifact@v7
         with:
           name: ${{ github.job }}-archive
           path: dist/
+
+  # Only this job may sign, and only for main
+  provenance:
+    if: github.event_name == 'push'
+    needs: [verify-linux, verify-macos, verify-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Fetch the three archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*-archive"
+          path: dist
+          merge-multiple: true
+
+      - name: Record where the archives were built
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/qbarrage-*

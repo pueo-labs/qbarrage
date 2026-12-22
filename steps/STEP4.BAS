@@ -16,7 +16,7 @@ SCREEN _NEWIMAGE(640, 400, 32)
 _TITLE "qbarrage starter"
 SetColors
 COLOR ink, night: CLS
-LOCATE 2, 2: INPUT "CITY NUMBER"; cityNo
+LOCATE 2, 2: INPUT "CITY NUMBER (1-9999)"; cityNo
 who = 1: myA = 45: myP = 60
 DO
     roundNo = roundNo + 1
@@ -118,6 +118,7 @@ END FUNCTION
 SUB Aim (a, p)
     ' Waits for keys. Changes a and p, which belong to the caller.
     DIM k AS LONG
+    _KEYCLEAR ' forget keys from before this turn
     DO
         LOCATE 2, 2: PRINT "ANGLE"; a; " POWER"; p; "  ";
         Pointer a, p, ink
@@ -125,10 +126,10 @@ SUB Aim (a, p)
             _LIMIT 60: k = _KEYHIT
         LOOP UNTIL k > 0
         Pointer a, p, night
-        IF k = 18432 AND a < 89 THEN a = a + 1
-        IF k = 20480 AND a > 1 THEN a = a - 1
-        IF k = 19712 AND p < 100 THEN p = p + 1
-        IF k = 19200 AND p > 1 THEN p = p - 1
+        IF k = 19200 AND a < 89 THEN a = a + 1
+        IF k = 19712 AND a > 1 THEN a = a - 1
+        IF k = 18432 AND p < 100 THEN p = p + 1
+        IF k = 20480 AND p > 1 THEN p = p - 1
         IF k = 27 THEN SYSTEM
     LOOP UNTIL k = 13
 END SUB

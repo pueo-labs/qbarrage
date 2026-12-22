@@ -10,19 +10,19 @@ export const STEPS = [
   },
   {
     file: "STEP2.BAS", title: "City numbers",
-    intro: "Type 42 and you get city 42: the same towers, the same lit windows and the same wind, today and on a friend's machine.",
+    intro: "Type a number from 1 to 9999. City 42 has the same towers, the same lit windows and the same wind today, tomorrow and on a friend's machine.",
     idea: "A computer's dice are a long fixed list of numbers. A city number says where in the list to start.",
     tries: ["Swap city numbers with a friend and see who needs fewer throws.", "Take <code>+ roundNo</code> out of the <code>RANDOMIZE</code> line. What is different in round 2 now?"],
   },
   {
     file: "STEP3.BAS", title: "The computer throws back",
     intro: "Player 2 becomes the computer. It does not calculate the arc. It throws, looks where the floppy came down, and corrects the power, as you do.",
-    idea: "Try, measure the miss, correct by a part of it. A thermostat works the same way.",
-    tries: ["Change <code>/ 10</code> to <code>/ 3</code>, then to <code>/ 40</code>. One is nervous and one is slow. Which is which?", "Behind a tall tower it can take many throws. Can you give it a better idea?"],
+    idea: "Try, measure the miss, correct by a part of it. You steer a bicycle the same way.",
+    tries: ["Change <code>/ 10</code> to <code>/ 3</code>, then to <code>/ 40</code>. One swings back and forth, one creeps. Then read line @stuck: why does the one that creeps so often try another arc?", "Behind a tall tower it can take many throws. Can you give it a better idea?"],
   },
   {
     file: "STEP4.BAS", title: "Aim with the arrow keys",
-    intro: "No more typing numbers. The arrows turn and stretch a small pointer, Enter throws, Esc quits. Your last aim is still there on your next turn.",
+    intro: "No more typing numbers. Left and right turn a small pointer, up and down set the power, Enter throws, Esc quits. Your last aim is still there on your next turn.",
     idea: "A game waits for keys in a loop and redraws only what changed.",
     tries: ["Let Page Up (key number 18688) and Page Down (20736) change the power by 5 at once.", "Let two people play again, both with arrow keys. Which lines need to know whose turn it is?"],
   },
@@ -34,7 +34,7 @@ export const TOUR = [
   ["Throw", "WalkChord4", "visits every pixel between two frames, so nothing can be jumped over"],
   ["the color check (add-on 1)", "CheckHitPixel%", "looks in a table of solid pixels instead of asking the screen"],
   ["Disc", "CarveCrater", "clears the same round hole from that table, and puts out windows"],
-  ["the city number (add-on 2)", "SeedPrng", "brings its own dice, so every machine agrees"],
+  ["the city number (add-on 2)", "SeedPrng", "brings its own dice, so the city does not depend on QB64-PE's"],
   ["Rival (add-on 3)", "ComputeAiShot", "solves the throw exactly, then misses a little on purpose"],
   ["Aim (add-on 4)", "StepAim", "takes numbers, arrows and the mouse, and never stops the picture"],
 ];
@@ -67,6 +67,15 @@ export function edits(oldLines, newLines) {
     else cur.add.push(newLines[j++]);
   }
   return out;
+}
+
+// "@stuck" in a question becomes the number of the line it asks about
+export function question(text, lines) {
+  return text.replace("@stuck", () => {
+    const at = lines.findIndex((l) => l.includes("ABS(landX - wasX)"));
+    if (at < 0) throw new Error("the line for a stuck computer is gone");
+    return String(at + 1);
+  });
 }
 
 export function applyEdits(oldLines, list) {

@@ -173,6 +173,8 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Exit:** every add-on compiles on every OS. The last one, which contains all four, passes the starter's tests and its own: the same city everywhere, solid windows, and a computer that finds the roof within 20 throws in at least 160 of 200 cities. Whether the pages read well to a newcomer is part of [issue 4](https://github.com/pueo-labs/qbarrage/issues/4).
 
+**Also fixed:** the proofreader inside the magazine page had never worked, because a script error stopped it from loading. The build now runs that script on every program.
+
 ## Still open
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).

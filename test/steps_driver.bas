@@ -16,6 +16,15 @@ NEXT k
 IF STR$(sum(1)) <> " 7.410771E+07" THEN fails = fails + 1: Tell "FAIL: city 7 is different here:" + STR$(sum(1))
 IF sum(1) <> sum(2) OR sum(1) = sum(3) THEN fails = fails + 1: Tell "FAIL: city numbers"
 
+DIM seen(1 TO 5)
+FOR k = 1 TO 5
+    cityNo = 9999: roundNo = k: BuildCity
+    seen(k) = roofY(1) * 1000 + roofY(2) + wind / 100
+    FOR n = 1 TO k - 1
+        IF seen(n) = seen(k) THEN fails = fails + 1: Tell "FAIL: city 9999 repeats a round"
+    NEXT n
+NEXT k
+
 ' 5. A floppy stops at a lit window too
 LINE (0, 0)-(639, 399), night, BF
 LINE (300, 40)-(320, 399), lamp, BF

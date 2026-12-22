@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { recoveryGuide } from "./guide.mjs";
-import { STEPS, TOUR, PARTS, edits, applyEdits, say } from "./steps.mjs";
+import { STEPS, TOUR, PARTS, edits, applyEdits, say, question } from "./steps.mjs";
 
 const ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")),
@@ -195,14 +195,14 @@ function stepsHtml(starter, steps) {
       ${body}
       <p class="page-foot">CHECK: ${p.lineCount} LINES, S1=${p.s1} S2=${p.s2}</p>
       <p><strong>THE IDEA.</strong> ${s.idea}</p>
-      <ul>${s.tries.map((t) => `<li>${t}</li>`).join("")}</ul>
+      <ul>${s.tries.map((t) => `<li>${question(t, p.rows.map((r) => r.raw))}</li>`).join("")}</ul>
     </div>`;
   });
   return `
   <section class="listing-section" id="steps">
     <h2>Make it grow: four add-ons for STARTER.BAS</h2>
     <p>Do them in order, each on top of the last. After each one you have a complete game: play it before you go on. Work from the top of the list down, and the line numbers in your editor match the ones printed here. If your changes from the last page are still in, put those lines back first.</p>
-    <p>To check your typing, run <code>proof MYGAME.BAS</code> with the proofreader from Listing 2 and compare the codes at the right and the CHECK line. Finished copies are in the <code>steps</code> folder of the download.</p>
+    <p>To check your typing, open this magazine in a browser, paste your file into its proofreader and pick the add-on. Or run <code>proof MYGAME.BAS</code> and compare the codes at the right and the CHECK line; <code>proof</code> is Listing 2, and it is in the download with finished copies of all four add-ons.</p>
     ${cards.join("\n")}
   </section>`;
 }
@@ -430,7 +430,7 @@ function normLine(raw){let o="",inQ=false,pend=false,lastA=0;for(let i=0;i<raw.l
 function lineProof(raw){const n=normLine(raw);let c=0;for(let i=0;i<n.length;i++)c=(c+(i+1)*n.charCodeAt(i))%251;return{n,c,code:c.toString(16).toUpperCase().padStart(2,"0")+(n.length%16).toString(16).toUpperCase()};}
 ${recoveryGuide.toString()}
 function updateProof(){const raw=document.getElementById("proofInput").value;const p=lineProof(raw);document.getElementById("proofOut").innerHTML="Proof code: <strong>"+p.code+"</strong> | Length: "+raw.length+"/72 | Normalized: <code>"+p.n.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</code>";}
-function checkWholeFile(){const txt=document.getElementById("fullInput").value;const out=document.getElementById("fullOut");if(!txt.trim()){out.textContent="";return;}const key=document.getElementById("progSel").value;const sheet=SHEETS[key];const lines=txt.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");if(lines.length&&lines[lines.length-1]==="")lines.pop();let s1=0,s2=0,bad=[],typed=[];for(let i=0;i<lines.length;i++){const p=lineProof(lines[i]);typed.push(p.code);s1=(s1+p.c)%251;s2=(s2+s1)%251;if(i>=sheet.codes.length||p.code!==sheet.codes[i])bad.push("Line "+(i+1)+": got "+p.code+" want "+(sheet.codes[i]||"EOF"));}const h1=s1.toString(16).toUpperCase().padStart(2,"0"),h2=s2.toString(16).toUpperCase().padStart(2,"0");if(bad.length===0&&lines.length===sheet.codes.length&&h1===sheet.s1&&h2===sheet.s2){out.textContent="PASS: "+lines.length+" lines verified (S1="+h1+", S2="+h2+").";}else{out.textContent="MISMATCH: "+lines.length+"/"+sheet.codes.length+" lines, S1="+h1+" (want "+sheet.s1+"), S2="+h2+" (want "+sheet.s2+").\\nGUIDE (rows are yours, lines are printed)\\n"+recoveryGuide(typed,sheet.codes,${PAGE_LEN}).join("\\n")+"\\nFirst issues: "+bad.slice(0,5).join("; ");}}
+function checkWholeFile(){const txt=document.getElementById("fullInput").value;const out=document.getElementById("fullOut");if(!txt.trim()){out.textContent="";return;}const key=document.getElementById("progSel").value;const sheet=SHEETS[key];const lines=txt.replace(/\\r\\n/g,"\\n").replace(/\\r/g,"\\n").split("\\n");if(lines.length&&lines[lines.length-1]==="")lines.pop();let s1=0,s2=0,bad=[],typed=[];for(let i=0;i<lines.length;i++){const p=lineProof(lines[i]);typed.push(p.code);s1=(s1+p.c)%251;s2=(s2+s1)%251;if(i>=sheet.codes.length||p.code!==sheet.codes[i])bad.push("Line "+(i+1)+": got "+p.code+" want "+(sheet.codes[i]||"EOF"));}const h1=s1.toString(16).toUpperCase().padStart(2,"0"),h2=s2.toString(16).toUpperCase().padStart(2,"0");if(bad.length===0&&lines.length===sheet.codes.length&&h1===sheet.s1&&h2===sheet.s2){out.textContent="PASS: "+lines.length+" lines verified (S1="+h1+", S2="+h2+").";}else{out.textContent="MISMATCH: "+lines.length+"/"+sheet.codes.length+" lines, S1="+h1+" (want "+sheet.s1+"), S2="+h2+" (want "+sheet.s2+").\\nGUIDE (rows are yours, lines are printed)\\n"+recoveryGuide(typed,sheet.codes,${PAGE_LEN}).join("\\n")+"\\nFirst issues: "+bad.slice(0,5).join("; ");}}
 updateProof();
 </script>
 </body>

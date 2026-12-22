@@ -84,8 +84,14 @@ kill -0 "$PID" || fail "the starter stopped"
 kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
 
 if [ -n "$STEP" ]; then
-    # The last add-on: a city number, arrow keys, a throw each, then Esc
+    # The last add-on waits for the player: the Enter after the city number must
+    # not throw. If it did, Esc would have to wait for both throws to land.
     cp "$STEP" step4; ./step4 2>step4.err & PID=$!
+    open_window "qbarrage starter"
+    keys 4 2 Return; sleep 0.7; keys Escape
+    until_true 2 "Esc on the first turn: something was thrown" bash -c "! kill -0 $PID"
+    # A city number, arrow keys, a throw each, then Esc
+    ./step4 2>step4.err & PID=$!
     open_window "qbarrage starter"
     keys 4 2 Return; sleep 0.5; keys Up Up Right Down Left Return; sleep 12
     kill -0 "$PID" || fail "the last add-on stopped"

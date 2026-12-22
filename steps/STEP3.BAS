@@ -16,7 +16,7 @@ SCREEN _NEWIMAGE(640, 400, 32)
 _TITLE "qbarrage starter"
 SetColors
 COLOR ink, night: CLS
-LOCATE 2, 2: INPUT "CITY NUMBER"; cityNo
+LOCATE 2, 2: INPUT "CITY NUMBER (1-9999)"; cityNo
 who = 1
 DO
     roundNo = roundNo + 1
