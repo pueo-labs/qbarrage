@@ -20,6 +20,16 @@ Captured directly from `QBARRAGE.BAS` (zero external assets, pure BASIC drawing)
 
 ![qbarrage title screen over night skyline](docs/screenshots/title-green.png)
 
+## Play it now
+
+1. Download the archive for your system from the [latest release](https://github.com/pueo-labs/qbarrage/releases/latest): [Windows (x64)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-windows-x64.zip), [Linux (x64)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-linux-x64.tar.gz) or [macOS (Apple silicon)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-macos-arm64.tar.gz).
+2. Unpack it and start `qbarrage`. `PLAY.txt` has the keys, and help if your system objects.
+3. Press `Enter`. On your turn type an angle, `Tab`, a power, and `Space`. `H` shows all the keys.
+
+The programs are not signed, so Windows and macOS warn about them. Every archive is built by this repository's public CI from the source in it. You can check that with [`gh attestation verify FILE --repo pueo-labs/qbarrage`](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), or [build it yourself](#build-and-run). Linux needs glibc 2.38 (Ubuntu 24.04, Debian 13, Fedora 39 or newer).
+
+Would you rather type it in, as it was meant to be? [Print the magazine](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-magazine.html) and start with Listing 1.
+
 ## Why BASIC
 
 For a generation of programmers the first game they ever played was one they typed in themselves, from a printed listing, with a checksum program to catch typos. The listing was the product: you could read every line of the game you were about to play. qbarrage is a love letter to that tradition, built in QB64 Phoenix Edition, a modern compiler for the QuickBASIC dialect, bringing modern game feel, deterministic seeds, procedural synth audio, and telnet/agent netplay inside pure BASIC.

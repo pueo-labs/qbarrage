@@ -15,7 +15,7 @@ trap finish EXIT
 fail() { echo "WINDOW TESTS FAIL: $1" >&2; tail -n 5 "$WORK"/*.err >&2 || true; exit 1; }
 until_true() { # seconds, description, command...
     local end=$((SECONDS + $1)) what="$2"; shift 2
-    until "$@" 2>/dev/null; do [ $SECONDS -lt $end ] || fail "timeout: $what"; sleep 0.1; done
+    until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || fail "timeout: $what"; sleep 0.1; done
 }
 keys() { local k; for k in "$@"; do xdotool key --delay 50 "$k"; sleep 0.08; done; }
 open_window() { # title
