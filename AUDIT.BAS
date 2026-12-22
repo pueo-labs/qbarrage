@@ -156,7 +156,7 @@ SUB ScanDirectory (dirPath AS STRING, relPrefix AS STRING)
             extU = GetExtUpper$(cleanName)
             IF IsForbiddenSourceExt%(extU) THEN
                 ReportViolation relPath, 0, "non-BASIC source or binary artifact in product tree (" + extU + ")"
-            ELSEIF extU = ".BAS" THEN
+            ELSEIF extU = ".BAS" OR extU = ".BI" OR extU = ".BM" THEN
                 AuditBasicFile fullPath, relPath, UCASE$(cleanName)
             END IF
         END IF

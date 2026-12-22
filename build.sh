@@ -57,7 +57,7 @@ compile_all \
 echo "=== Wave 1: Language-rule auditor ==="
 "$ROOT_DIR/build/audit"
 
-for fix in bad_declare bad_include bad_clib bad_socket bad_width bad_nonbas bad_http; do
+for fix in bad_declare bad_include bad_included bad_clib bad_socket bad_width bad_nonbas bad_http; do
     if "$ROOT_DIR/build/audit" "test/audit_fixtures/$fix" >/dev/null 2>&1; then
         echo "ERROR: audit unexpectedly passed on $fix" >&2
         exit 1
@@ -93,5 +93,12 @@ node "$ROOT_DIR/test/test_proof.mjs" "$ROOT_DIR/build/proof"
 echo "=== Wave 5: NETPLAY network chapter ==="
 node "$ROOT_DIR/test/test_netplay.mjs" "$ROOT_DIR/build/netplay"
 node "$ROOT_DIR/test/test_client.mjs" "$ROOT_DIR/build/netplay"
+
+if command -v Xvfb >/dev/null 2>&1 && command -v xdotool >/dev/null 2>&1; then
+    echo "=== Real window ==="
+    bash "$ROOT_DIR/test/test_window.sh" "$ROOT_DIR/build/qbarrage" "$ROOT_DIR/build/starter"
+else
+    echo "=== Real window: skipped (needs Xvfb and xdotool) ==="
+fi
 
 echo "=== ALL CHECKS PASSED ==="

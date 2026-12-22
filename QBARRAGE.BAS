@@ -15,6 +15,7 @@ DIM SHARED ghostOn AS INTEGER, muteOn AS INTEGER
 DIM SHARED arsenalOn AS INTEGER, aiTier AS INTEGER
 DIM SHARED calmOn AS INTEGER, animT AS LONG, lastCfg AS STRING
 DIM SHARED seedOn AS INTEGER, seedBuf AS STRING
+DIM SHARED diskBad AS INTEGER, mouseOff AS INTEGER
 DIM SHARED cBg AS _UNSIGNED LONG, cDim AS _UNSIGNED LONG
 DIM SHARED cMid AS _UNSIGNED LONG, cCore AS _UNSIGNED LONG
 DIM SHARED cHi AS _UNSIGNED LONG, cGlow1 AS _UNSIGNED LONG
@@ -45,6 +46,7 @@ DIM SHARED aiTurn AS INTEGER, hitP AS INTEGER, directHit AS INTEGER
 DIM SHARED nearMiss AS INTEGER, missDist AS INTEGER, missSign AS INTEGER
 DIM SHARED helpOn AS INTEGER, aimField AS INTEGER, numBuf AS STRING
 DIM SHARED recN AS INTEGER, recLog(1 TO 96) AS STRING
+DIM SHARED recLost AS INTEGER
 DIM SHARED statusMsg AS STRING, statusTick AS INTEGER
 DIM SHARED shakeT AS INTEGER, hitStop AS INTEGER
 DIM SHARED waveX AS INTEGER, waveY AS INTEGER
@@ -95,6 +97,7 @@ ApplyPalette
 BuildScanlines
 SeedPrng matchSeed
 InitAmbience
+SeedPrng matchSeed
 BuildSkyline
 
 DO
@@ -112,13 +115,17 @@ DO
         IF waveR > waveMax THEN waveR = 0
     END IF
 
-    SELECT CASE gameState
-        CASE 0: StepTitle
-        CASE 1: StepAim
-        CASE 2: StepFlight
-        CASE 3: StepRoundEnd
-        CASE 4: StepMatchEnd
-    END SELECT
+    IF helpOn THEN
+        StepHelp
+    ELSE
+        SELECT CASE gameState
+            CASE 0: StepTitle
+            CASE 1: StepAim
+            CASE 2: StepFlight
+            CASE 3: StepRoundEnd
+            CASE 4: StepMatchEnd
+        END SELECT
+    END IF
 
     RenderFrame
     _DISPLAY
@@ -128,6 +135,7 @@ LOOP
 
 ' A full or read-only disk must not stop the game
 DiskTrouble:
+diskBad = -1
 RESUME NEXT
 
 ' === PART 1: INITIALIZATION, PALETTE, AND BACKDROP ===
@@ -546,19 +554,28 @@ SUB StartMatch
     statDirect(1) = 0: statDirect(2) = 0
     statBest(1) = 999: statBest(2) = 999
     statCraters = 0
-    roundNum = 0: recN = 0: helpOn = 0
+    roundNum = 0: recN = 0: recLost = 0: helpOn = 0
     SeedPrng matchSeed
     StartRound
 END SUB
 
+SUB ClearShots
+    DIM i AS INTEGER
+    FOR i = 1 TO 3
+        shotAct(i) = 0: trN(i) = 0: shotBnc(i) = 0
+    NEXT i
+    boomT = 0: popT = 0: waveR = 0: shakeT = 0: hitStop = 0
+END SUB
+
 SUB StartRound
+    ClearShots
     roundNum = roundNum + 1
     ' Each round has its own seed, so throws cannot change a skyline
     SeedPrng matchSeed + (roundNum - 1) * 100003
     BuildSkyline
     wind = RandRange%(-MAXWIND, MAXWIND)
     curP = ((roundNum - 1) MOD 2) + 1
-    aiTurn = 0: hitP = 0: boomT = 0: popT = 0
+    aiTurn = 0: hitP = 0
     ghN(1) = 0: ghN(2) = 0
     pArmPose(1) = 0: pArmPose(2) = 0
     IF NOT arsenalOn THEN pPay(1) = 1: pPay(2) = 1
@@ -577,7 +594,7 @@ END SUB
 
 SUB EnterAim
     gameState = 1
-    aiDelay = 0: mouseArmed = 0
+    aiDelay = 0: mouseArmed = 0: mouseOff = -1
     aimField = 0: numBuf = ""
     directHit = 0: nearMiss = 0
     missDist = 999: missSign = 0
@@ -633,6 +650,8 @@ SUB LaunchFloppy (p AS INTEGER, ang AS INTEGER, _
             _TRIM$(STR$(p)) + " ANG=" + _TRIM$(STR$(ang)) + _
             " PWR=" + _TRIM$(STR$(pwr)) + " " + pTag + _
             " WIND=" + _TRIM$(STR$(wind))
+    ELSEIF gameState > 0 THEN
+        recLost = recLost + 1
     END IF
 
     FOR i = 1 TO 3
@@ -795,15 +814,18 @@ END SUB
 
 SUB RecordImpactTelemetry (cx AS INTEGER, cy AS INTEGER, _
     h AS INTEGER, rad AS INTEGER)
+    ' If a burst hits both rooftops, the thrower gets the point
+    DIM won AS INTEGER
+    won = (hitP = 3 - curP)
     IF h = 1 OR h = 2 THEN
-        hitP = h: directHit = -1
-        statDirect(curP) = statDirect(curP) + 1
+        IF NOT won THEN hitP = h: directHit = -1
+        IF h <> curP THEN statDirect(curP) = statDirect(curP) + 1
         SpawnPopup cx, cy + 16, "DIRECT HIT!"
         EXIT SUB
     END IF
     h = BlastHitsPlayer%(cx, cy, rad)
     IF h > 0 THEN
-        hitP = h
+        IF NOT won AND hitP <> h THEN hitP = h: directHit = 0
         SpawnPopup cx, cy + 16, "SPLASH KO!"
         EXIT SUB
     END IF
@@ -822,6 +844,7 @@ END SUB
 
 SUB SpawnSparks (xc AS INTEGER, yc AS INTEGER, count AS INTEGER)
     DIM i AS INTEGER, ang AS DOUBLE, spd AS DOUBLE, n AS INTEGER
+    IF calmOn THEN EXIT SUB
     n = 0
     FOR i = 1 TO 48
         IF spLife(i) <= 0 THEN
@@ -1055,6 +1078,27 @@ SUB HandleGlobalKeys (k AS LONG)
     END IF
 END SUB
 
+FUNCTION NextKey& ()
+    ' The next key in play. Shared keys and Esc work in every state.
+    DIM k AS LONG
+    k = _KEYHIT
+    IF k <> 0 THEN HandleGlobalKeys k
+    IF k = 27 THEN ClearShots: gameState = 0
+    NextKey& = k
+END FUNCTION
+
+SUB StepHelp
+    ' The game waits while the help box is open
+    DIM k AS LONG
+    DO WHILE helpOn
+        k = _KEYHIT
+        IF k = 0 THEN EXIT DO
+        IF k = 27 THEN helpOn = 0 ELSE HandleGlobalKeys k
+    LOOP
+    DO WHILE _MOUSEINPUT: LOOP
+    mouseArmed = 0: mouseOff = -1
+END SUB
+
 SUB StepTitle
     ' Live attract-mode background floppies arcing across the skyline
     demoT = demoT - 1
@@ -1074,6 +1118,7 @@ SUB StepTitle
         IF k = 0 THEN EXIT DO
         IF seedOn THEN TypeSeed k: _CONTINUE
         HandleGlobalKeys k
+        IF helpOn THEN EXIT DO
         IF k = 101 OR k = 69 THEN seedOn = -1: seedBuf = ""
         IF k = 49 THEN aiTier = 0
         IF k = 50 THEN aiTier = 1
@@ -1086,9 +1131,7 @@ SUB StepTitle
             BuildSkyline
         END IF
         IF k = 13 OR k = 32 THEN StartMatch
-        IF k = 27 THEN
-            IF helpOn THEN helpOn = 0 ELSE SYSTEM 0
-        END IF
+        IF k = 27 THEN SYSTEM 0
     LOOP
     DO WHILE _MOUSEINPUT: LOOP
 END SUB
@@ -1130,7 +1173,7 @@ SUB StepAim
             END IF
             LaunchFloppy 2, pAng(2), pPwr(2), aiPay
         END IF
-        DO WHILE _KEYHIT <> 0: LOOP
+        DO WHILE NextKey& <> 0: LOOP
         DO WHILE _MOUSEINPUT: LOOP
         EXIT SUB
     END IF
@@ -1141,9 +1184,9 @@ SUB StepAim
     fireNow = 0
 
     DO
-        k = _KEYHIT
+        k = NextKey&
         IF k = 0 THEN EXIT DO
-        HandleGlobalKeys k
+        IF helpOn OR gameState = 0 THEN EXIT SUB
         IF k = 19200 OR k = 97 OR k = 65 THEN
             numBuf = "": aimField = 0: SndTick
             IF curP = 1 THEN
@@ -1173,10 +1216,7 @@ SUB StepAim
             numBuf = LEFT$(numBuf, LEN(numBuf) - 1)
             ApplyNumBuf: SndTick
         END IF
-        IF k >= 48 AND k <= 57 THEN
-            IF LEN(numBuf) < 3 THEN numBuf = numBuf + CHR$(k)
-            ApplyNumBuf: SndTick
-        END IF
+        IF k >= 48 AND k <= 57 THEN TypeDigit CHR$(k): SndTick
         IF arsenalOn THEN
             IF k = 122 OR k = 90 THEN pPay(curP) = 1: SndTick
             IF (k = 120 OR k = 88) AND pHeavy(curP) > 0 THEN
@@ -1190,9 +1230,6 @@ SUB StepAim
             END IF
         END IF
         IF k = 13 OR k = 32 THEN fireNow = -1
-        IF k = 27 THEN
-            IF helpOn THEN helpOn = 0 ELSE gameState = 0
-        END IF
     LOOP
 
     DIM mx AS INTEGER, my AS INTEGER, dx AS DOUBLE, dy AS DOUBLE
@@ -1202,8 +1239,11 @@ SUB StepAim
         IF _MOUSEWHEEL <> 0 THEN
             pPwr(curP) = pPwr(curP) - _MOUSEWHEEL * 3
         END IF
-        IF _MOUSEBUTTON(2) THEN mouseArmed = 0
-        IF _MOUSEBUTTON(1) THEN
+        ' A right click cancels until the left button is let go
+        IF _MOUSEBUTTON(2) THEN mouseArmed = 0: mouseOff = -1
+        IF _MOUSEBUTTON(1) = 0 THEN mouseOff = 0
+        IF _MOUSEBUTTON(1) AND NOT mouseOff THEN
+            numBuf = ""
             mx = _MOUSEX: my = _MOUSEY
             dx = s * (mx - pX(curP))
             dy = (SCRH - 1 - my) - (pY(curP) + 15)
@@ -1264,8 +1304,9 @@ SUB AdvanceShots
 END SUB
 
 SUB StepFlight
-    DO WHILE _KEYHIT <> 0: LOOP
+    DO WHILE NextKey& <> 0: LOOP
     DO WHILE _MOUSEINPUT: LOOP
+    IF helpOn OR gameState = 0 THEN EXIT SUB
     IF hitStop > 0 THEN hitStop = hitStop - 1: EXIT SUB
     AdvanceShots
 
@@ -1307,9 +1348,9 @@ SUB StepRoundEnd
     DIM k AS LONG
     stateTimer = stateTimer - 1
     DO
-        k = _KEYHIT
+        k = NextKey&
         IF k = 0 THEN EXIT DO
-        HandleGlobalKeys k
+        IF helpOn OR gameState = 0 THEN EXIT SUB
         IF k = 13 OR k = 32 THEN stateTimer = 0
     LOOP
     DO WHILE _MOUSEINPUT: LOOP
@@ -1319,18 +1360,31 @@ END SUB
 SUB StepMatchEnd
     DIM k AS LONG
     DO
-        k = _KEYHIT
+        k = NextKey&
         IF k = 0 THEN EXIT DO
-        HandleGlobalKeys k
+        IF helpOn OR gameState = 0 THEN EXIT SUB
         IF k = 114 OR k = 82 OR k = 13 OR k = 32 THEN StartMatch
         IF k = 110 OR k = 78 THEN
             matchSeed = ((matchSeed * 73 + 1337) MOD 89999) + 10000
             StartMatch
         END IF
         IF k = 108 OR k = 76 THEN SaveMatchLog
-        IF k = 27 THEN gameState = 0
     LOOP
     DO WHILE _MOUSEINPUT: LOOP
+END SUB
+
+SUB TypeDigit (d AS STRING)
+    ' Digits build a number. A digit that no longer fits starts over.
+    DIM top AS INTEGER
+    IF aimField = 0 THEN top = 89 ELSE top = 100
+    IF VAL(numBuf + d) <= top THEN
+        numBuf = numBuf + d
+    ELSEIF LEN(numBuf) = 1 OR (aimField = 1 AND d = "0") THEN
+        numBuf = _TRIM$(STR$(top))
+    ELSE
+        numBuf = d
+    END IF
+    ApplyNumBuf
 END SUB
 
 SUB ApplyNumBuf
@@ -1348,6 +1402,7 @@ SUB SaveMatchLog
     DIM fn AS STRING, fh AS LONG, i AS INTEGER
     fn = _STARTDIR$ + "qbarrage-match-" + _TRIM$(STR$(matchSeed))
     fn = fn + ".txt"
+    diskBad = 0
     ON ERROR GOTO DiskTrouble
     fh = FREEFILE
     OPEN fn FOR OUTPUT AS #fh
@@ -1357,9 +1412,12 @@ SUB SaveMatchLog
     FOR i = 1 TO recN
         PRINT #fh, recLog(i)
     NEXT i
+    IF recLost > 0 THEN
+        PRINT #fh, "LOG FULL, LATER THROWS:"; recLost
+    END IF
     CLOSE #fh
     ON ERROR GOTO 0
-    IF _FILEEXISTS(fn) THEN
+    IF NOT diskBad THEN
         SetStatus "SAVED qbarrage-match-" + _
             _TRIM$(STR$(matchSeed)) + ".txt"
     ELSE

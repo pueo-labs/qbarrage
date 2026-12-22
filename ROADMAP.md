@@ -145,6 +145,13 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 - After two portability fixes, the same `STARTER.BAS` text plays in QB64-PE and in QBJS; what was and was not checked is in [docs/research.md](docs/research.md). Nothing is bundled or hosted.
 
+## Wave 18: fixes from an independent review of the offline side (done)
+
+- **Proof codes:** a missing space before a name that starts with an underscore, such as `IF_KEYDOWN`, went unnoticed although it cannot compile. The codes changed, so sheets and `PROOF.BAS` from v0.4.0 and earlier do not match newer ones.
+- **Play:** no demo floppy left hanging in round 1, numbers can be retyped, a right click really cancels a drag, help pauses the game and `Esc` works everywhere, the first title skyline belongs to its seed, and a burst that hits both rooftops scores for the thrower.
+- **Logs and docs:** the match log says when it is full or could not be saved, and the auditor reads included files.
+- `test/test_window.sh` plays the real window by keyboard and mouse in Linux CI. The game driver now covers the special disks, typed numbers, fresh rounds and the match log.
+
 ## Still open
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).

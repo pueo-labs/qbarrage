@@ -65,7 +65,7 @@ Invoke-CompileAll @(
 
 Write-Host "=== Wave 1: Language-rule auditor ==="
 Invoke-Check "$RootDir\build\audit.exe"
-foreach ($fix in @("bad_declare", "bad_include", "bad_clib", "bad_socket", "bad_width", "bad_nonbas", "bad_http")) {
+foreach ($fix in @("bad_declare", "bad_include", "bad_included", "bad_clib", "bad_socket", "bad_width", "bad_nonbas", "bad_http")) {
     & "$RootDir\build\audit.exe" "test/audit_fixtures/$fix" | Out-Null
     if ($LASTEXITCODE -eq 0) { throw "AUDIT unexpectedly passed on $fix" }
     Write-Host "[ok] audit caught planted violation: $fix"

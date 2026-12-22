@@ -21,8 +21,8 @@ qbarrage preserves a strict seam between the printable offline listing and the n
 
 - **Resolution:** 640x400 logical canvas rendered in 32-bit color (`_NEWIMAGE(640, 400, 32)`), double-buffered with `_DISPLAY` at 60 FPS (`_LIMIT 60`), smooth window scaling (`$RESIZE:SMOOTH`).
 - **Palettes (switchable live with `P`):**
-  - **P1 Green:** core `#33FF66`, bright `#88FFAA`, mid `#168A3B`, dim `#0A3D1A`, CRT black `#030A05`.
-  - **P3 Amber:** core `#FFB000`, bright `#FFD670`, mid `#9E6300`, dim `#3D2400`, CRT black `#0A0600`.
+  - **P1 Green:** core `#38F86E`, bright `#B6FFCC`, mid `#18923E`, dim `#0B3819`, CRT black `#020904`.
+  - **P3 Amber:** core `#FFB212`, bright `#FFE898`, mid `#A66608`, dim `#422704`, CRT black `#090501`.
   - No neon, no magenta, no rainbow gradients.
 - **CRT treatment (pure BASIC drawing):**
   - Subtle scanlines (translucent dark horizontal bands every 2 rows, toggleable with `C`).
@@ -38,19 +38,19 @@ qbarrage preserves a strict seam between the printable offline listing and the n
   - 4-frame rotating 5.25-inch floppy projectile.
   - Short hit-stop (3 frames) and decaying screen shake on impact.
   - Expanding phosphor shockwave ring, gravity-driven spark particles, and scorched crater rims.
-  - Tasteful BBS and DOS status ticker (`CARRIER DETECTED`, `SECTOR 0 CORRUPTED`, `INSERT DISK 2`, `ABORT, RETRY, FAIL?`, `NO CARRIER`).
+  - Tasteful BBS and DOS status ticker (`DISK LOST IN DEEP SPACE (TRACK 81)`, `TRACK 0 ZEROED`, `MODEM LED FLICKERED`, `NO CARRIER`).
 
 ## Controls and modern ergonomics
 
 Players can mix classic numeric precision with modern direct controls seamlessly:
 
-- **Angle and power (numeric):** press `0`-`9` anytime during your turn to type an exact value directly, `Tab` to toggle focus between `[A]` and `[P]`, and `Backspace` to edit.
+- **Angle and power (numeric):** press `0`-`9` anytime during your turn to type an exact value directly, `Tab` to toggle focus between `[A]` and `[P]`, and `Backspace` to edit. A digit that no longer fits starts a new number, so typing 45 and then 30 gives 30.
 - **Angle and power (arrows/WASD):** `Left`/`Right` (or `A`/`D`) and `Up`/`Down` (or `W`/`S`), hold `Shift` for 1-unit fine steps, or mouse wheel.
-- **Mouse aim:** drag from the active rooftop to preview direction/power vector; release fires (right-click cancels).
+- **Mouse aim:** drag from the active rooftop to preview direction/power vector; release fires. A right-click cancels until you let go of the left button.
 - **Fire:** `Space` or `Enter`.
 - **Payload (Arsenal mode):** `Z` (360K standard), `X` (1.44M heavy), `V` (RAID 3-disk burst), `B` (ZIP elastic skipper).
 - **View, help, and audio:** `P` (Green/Amber phosphor), `C` (scanlines), `G` (ghost trail), `M` (mute synth audio), `F` (full or reduced motion), `H` (quick-help overlay), `F11` (fullscreen).
-- **Match:** `R` (rematch), `N` (new seed), `L` (save match transcript on match end), `Esc` (close help / return to title / quit).
+- **Match:** `R` (rematch), `N` (new seed), `L` (save match transcript on match end), `Esc` (close help / return to title / quit). The game waits while the help box is open.
 
 ### Comfort and remembered choices
 
@@ -63,7 +63,7 @@ Players can mix classic numeric precision with modern direct controls seamlessly
 2. **Arsenal mode (optional toggle):** adds tactical variety while keeping the same ballistics model:
    - `360K` Standard Floppy: `r = 12` px, unlimited.
    - `1.44M` Heavy Disk: `r = 18` px, 2 per match. Carves deep channels through tall towers.
-   - `RAID` 3-Disk Burst: fires 3 small disks (`r = 8` px) at `theta - 4`, `theta`, `theta + 4` degrees, 1 per match.
+   - `RAID` 3-Disk Burst: fires 3 small disks (`r = 8` px) at `theta - 4`, `theta`, `theta + 4` degrees, 1 per match. If a burst hits both rooftops, the thrower scores.
    - `ZIP` Skipper Disk: bounces once elastically (`e = 0.72`) off skyline terrain before detonating (`r = 14` px) on second impact, 1 per match.
 
 ## Deterministic match seeds
@@ -78,7 +78,7 @@ All sound effects are generated mathematically in pure BASIC using `_SNDRAW` (si
 - Soft CRT tick on aim change.
 - Pitch-swept floppy launch whoosh.
 - Low-frequency thump plus filtered white-noise crackle on crater impact.
-- Descending busy tone on `NO CARRIER` defeat and bright arpeggio on round win.
+- Bright arpeggio when a round is won.
 
 Audio fails gracefully (silent no-op) when muted or when no audio device is available.
 

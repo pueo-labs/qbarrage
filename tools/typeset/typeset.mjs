@@ -31,7 +31,8 @@ function isWordChar(code) {
   return (
     (code >= 65 && code <= 90) ||
     (code >= 48 && code <= 57) ||
-    code === 36 || code === 37 || code === 38 || code === 33 || code === 35
+    code === 36 || code === 37 || code === 38 || code === 33 || code === 35 ||
+    code === 95 || code === 46
   );
 }
 
@@ -301,6 +302,7 @@ function buildHtmlMagazine(progs) {
 
   <div class="sidebar">
     <h3>HOW TO TYPE AND PROOFREAD</h3>
+    <p>Commands are typed in a terminal, in the folder with your files. To start a program you compiled there, put <code>.\\</code> (Windows PowerShell) or <code>./</code> (Linux, macOS) before its name: <code>./starter</code>. If a new program behaves like the one before it, delete <code>internal/temp/qbx.o</code> in the QB64-PE folder and compile again.</p>
     <ol>
       <li>Start with <strong>Listing 1 (STARTER.BAS)</strong>: two pages, a complete game for two. Compile with <code>qb64pe -x STARTER.BAS -o starter</code> and play. If it does not compile, compare the line the compiler names with the page.</li>
       <li>Before the long listing, type <strong>Listing 2 (PROOF.BAS)</strong>, the proofreader, and compile with <code>qb64pe -x PROOF.BAS -o proof</code>.</li>
@@ -344,7 +346,7 @@ const SHEETS = ${JSON.stringify(
     ])
   )
 )};
-function isWord(a){return(a>=65&&a<=90)||(a>=48&&a<=57)||a===36||a===37||a===38||a===33||a===35;}
+function isWord(a){return(a>=65&&a<=90)||(a>=48&&a<=57)||a===36||a===37||a===38||a===33||a===35||a===95||a===46;}
 function normLine(raw){let o="",inQ=false,pend=false,lastA=0;for(let i=0;i<raw.length;i++){const ch=raw[i];let a=ch.charCodeAt(0);if(a===34){inQ=!inQ;pend=false;o+=ch;lastA=a;}else if(inQ){o+=ch;lastA=a;}else if(a===32||a===9){pend=true;}else{if(a>=97&&a<=122)a-=32;if(pend&&o.length>0&&isWord(lastA)&&isWord(a))o+=" ";pend=false;o+=String.fromCharCode(a);lastA=a;}}return o;}
 function lineProof(raw){const n=normLine(raw);let c=0;for(let i=0;i<n.length;i++)c=(c+(i+1)*n.charCodeAt(i))%251;return{n,c,code:c.toString(16).toUpperCase().padStart(2,"0")+(n.length%16).toString(16).toUpperCase()};}
 ${recoveryGuide.toString()}
