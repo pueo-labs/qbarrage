@@ -3,7 +3,7 @@
 An original artillery duel in 100% QB64-PE BASIC, shipped as a checksummed type-in listing with a BASIC proofreader, plus an opt-in plain-text TCP mode for humans and agents. See [README.md](README.md) and [ROADMAP.md](ROADMAP.md).
 
 ## Layout and seams
-- Product: `STARTER.BAS` (two-page first listing), `QBARRAGE.BAS` (type-in core, no network), `PROOF.BAS` (proofreader), `NETPLAY.BAS` (network chapter, the only file allowed to open sockets).
+- Product: `STARTER.BAS` (two-page first listing), `steps/` (add-ons for it, each a complete program), `QBARRAGE.BAS` (type-in core, no network), `PROOF.BAS` (proofreader), `NETPLAY.BAS` (network chapter, the only file allowed to open sockets).
 - Tests: `test/` (BASIC test programs and planted-typo listings).
 - Tooling: `build.sh` (QB64-PE compiler invocation), `tools/typeset/` (listing typesetter), `AUDIT.BAS` (language-rule auditor).
 - Sources of truth: `README.md`, `ROADMAP.md`, `docs/math.md`, `docs/protocol.md`, `docs/research.md`. Source and tests outrank prose.
@@ -49,7 +49,7 @@ From Stage 1, the build script compiles every program with the pinned QB64-PE an
 ## Repository gates
 - **Language rule:** QB64-PE BASIC only. No `DECLARE LIBRARY`, no C or C++ files, no external libraries, no third-party BASIC code.
 - **Clean room:** never paste, read while writing, or paraphrase code, art, sound or text from any existing artillery game. No gorillas, no bananas, no borrowed titles.
-- **Type-in core stays offline:** sockets only in `NETPLAY.BAS`. `STARTER.BAS`, `QBARRAGE.BAS` and `PROOF.BAS` lines stay at or under 72 characters.
+- **Type-in core stays offline:** sockets only in `NETPLAY.BAS`. `STARTER.BAS`, `steps/`, `QBARRAGE.BAS` and `PROOF.BAS` lines stay at or under 72 characters.
 - **Network:** loopback-only accept policy by default; LAN and internet are explicit opt-ins; no telemetry, lobby or update checks.
 - **Math changes:** any change to ballistics constants, collision or proof codes updates `docs/math.md` in the same PR.
 - **Look:** green or amber on black. No neon, no magenta.

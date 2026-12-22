@@ -81,6 +81,7 @@ for (const p of programs) {
   fs.chmodSync(path.join(stage, p + exe), 0o755);
   fs.copyFileSync(path.join(root, `${p.toUpperCase()}.BAS`), path.join(stage, `${p.toUpperCase()}.BAS`));
 }
+fs.cpSync(path.join(root, "steps"), path.join(stage, "steps"), { recursive: true });
 for (const f of ["qbarrage-magazine.html", "STARTER.chk", "PROOF.chk", "QBARRAGE.chk"]) fs.copyFileSync(path.join(root, "listing", f), path.join(stage, f));
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(stage, "LICENSE"));
 fs.cpSync(path.join(compiler, "licenses"), path.join(stage, "licenses"), { recursive: true });

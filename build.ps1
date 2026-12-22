@@ -54,13 +54,18 @@ Invoke-CompileAll @(
     @("AUDIT.BAS", "build\audit.exe"),
     @("PROOF.BAS", "build\proof.exe"),
     @("STARTER.BAS", "build\starter.exe"),
+    @("steps\STEP1.BAS", "build\step1.exe"),
+    @("steps\STEP2.BAS", "build\step2.exe"),
+    @("steps\STEP3.BAS", "build\step3.exe"),
+    @("steps\STEP4.BAS", "build\step4.exe"),
     @("QBARRAGE.BAS", "build\qbarrage.exe"),
     @("NETPLAY.BAS", "build\netplay.exe"),
     @("test\test_ballistics.bas", "build\test_ballistics.exe"),
     @("test\test_ai.bas", "build\test_ai.exe"),
     @("test\test_collision.bas", "build\test_collision.exe"),
     @("build\test_game.bas", "build\test_game.exe"),
-    @("build\test_starter.bas", "build\test_starter.exe")
+    @("build\test_starter.bas", "build\test_starter.exe"),
+    @("build\test_steps.bas", "build\test_steps.exe")
 )
 
 Write-Host "=== Wave 1: Language-rule auditor ==="
@@ -88,6 +93,7 @@ Invoke-Check "$RootDir\build\test_ai.exe"
 Invoke-Check "$RootDir\build\test_collision.exe"
 Invoke-Check "$RootDir\build\test_game.exe"
 Invoke-Check "$RootDir\build\test_starter.exe"
+Invoke-Check "$RootDir\build\test_steps.exe"
 
 Write-Host "=== Wave 4: Magazine listing typesetter ==="
 Invoke-Check node @("$RootDir\tools\typeset\typeset.mjs", "--verify", $Proof)

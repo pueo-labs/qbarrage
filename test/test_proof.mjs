@@ -33,7 +33,7 @@ function check(cond, label) {
 async function droppedSpaces() {
   const joins = /[A-Za-z0-9_.$%&!#]/;
   let count = 0;
-  for (const name of ["STARTER.BAS", "PROOF.BAS", "QBARRAGE.BAS"]) {
+  for (const name of ["STARTER.BAS", "steps/STEP4.BAS", "PROOF.BAS", "QBARRAGE.BAS"]) {
     const printed = [], typed = [];
     for (const l of fs.readFileSync(name, "utf8").replace(/\r/g, "").split("\n")) {
       let quoted = false;

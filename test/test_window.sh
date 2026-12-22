@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Plays the real game window with real key presses and a mouse drag on a
 # virtual screen, then checks what the game wrote to disk.
-# Usage: test_window.sh path/to/qbarrage path/to/starter
+# Usage: test_window.sh path/to/qbarrage path/to/starter [path/to/step4]
 # Needs Xvfb and xdotool, so it runs on Linux only.
 set -euo pipefail
 GAME="$(realpath "$1")"; STARTER="$(realpath "$2")"
+STEP="${3:+$(realpath "$3")}"
 WORK="$(mktemp -d)"; XPID=""; PID=""
 finish() {
     [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
@@ -81,4 +82,17 @@ open_window "qbarrage starter"
 keys 5 5 Return 7 5 Return; sleep 4
 kill -0 "$PID" || fail "the starter stopped"
 kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
+
+if [ -n "$STEP" ]; then
+    # The last add-on: a city number, arrow keys, a throw each, then Esc
+    cp "$STEP" step4; ./step4 2>step4.err & PID=$!
+    open_window "qbarrage starter"
+    keys 4 2 Return; sleep 0.5; keys Up Up Right Down Left Return; sleep 12
+    kill -0 "$PID" || fail "the last add-on stopped"
+    [ -z "${SHOT:-}" ] || import -window root "$SHOT"
+    keys Escape
+    until_true 5 "Esc leaves the last add-on" bash -c "! kill -0 $PID"
+    PID=""
+    echo "[ok] add-ons: arrow keys aim, the computer answers, Esc quits"
+fi
 echo "WINDOW TESTS PASS"

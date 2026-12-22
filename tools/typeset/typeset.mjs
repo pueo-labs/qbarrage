@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { recoveryGuide } from "./guide.mjs";
+import { STEPS, TOUR, PARTS, edits, applyEdits, say } from "./steps.mjs";
 
 const ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")),
@@ -160,16 +161,88 @@ function experimentsHtml(prog) {
       <ol>
         ${items}
       </ol>
-      <strong>YOUR TURN.</strong> Let the computer throw for player 2. Which lines ask for the angle and the power? What could answer instead of a person?
+      <strong>YOUR TURN.</strong> Save a copy as <code>MYGAME.BAS</code> before you go on. The next pages make it grow, a few lines at a time.
     </div>`;
 }
 
-function buildHtmlMagazine(progs) {
+const typed = (rows) =>
+  rows
+    .map((r) => `<span class="ln">${String(r.lineNo).padStart(4, " ")}</span> <span class="src">${escHtml(r.raw.padEnd(72, " "))}</span> <span class="chk">${r.code}</span>`)
+    .join("\n");
+
+// What to change to get from one program to the next, checked by doing it
+function stepEdits(prev, step) {
+  const lines = (p) => p.rows.map((r) => r.raw);
+  const list = edits(lines(prev), lines(step));
+  if (applyEdits(lines(prev), list).join("\n") !== lines(step).join("\n")) throw new Error(`printed changes do not give ${step.name}`);
+  return list.map((e) => ({ ...e, rows: step.rows.slice(e.at, e.at + e.add.length) }));
+}
+
+function stepsHtml(starter, steps) {
+  let prev = starter;
+  const cards = steps.map((p, i) => {
+    const s = STEPS[i];
+    const list = stepEdits(prev, p);
+    prev = p;
+    const count = list.reduce((n, e) => n + e.add.length, 0);
+    const body = list
+      .map((e) => `<div class="edit"><p class="page-head">${say(e)}</p>${e.rows.length ? `<pre class="listing">${typed(e.rows)}</pre>` : ""}</div>`)
+      .join("\n");
+    return `
+    <div class="step" id="step-${i + 1}">
+      <h3>ADD-ON ${i + 1}: ${escHtml(s.title.toUpperCase())}</h3>
+      <p>${s.intro} <em>${count} lines to type.</em></p>
+      ${body}
+      <p class="page-foot">CHECK: ${p.lineCount} LINES, S1=${p.s1} S2=${p.s2}</p>
+      <p><strong>THE IDEA.</strong> ${s.idea}</p>
+      <ul>${s.tries.map((t) => `<li>${t}</li>`).join("")}</ul>
+    </div>`;
+  });
+  return `
+  <section class="listing-section" id="steps">
+    <h2>Make it grow: four add-ons for STARTER.BAS</h2>
+    <p>Do them in order, each on top of the last. After each one you have a complete game: play it before you go on. Work from the top of the list down, and the line numbers in your editor match the ones printed here. If your changes from the last page are still in, put those lines back first.</p>
+    <p>To check your typing, run <code>proof MYGAME.BAS</code> with the proofreader from Listing 2 and compare the codes at the right and the CHECK line. Finished copies are in the <code>steps</code> folder of the download.</p>
+    ${cards.join("\n")}
+  </section>`;
+}
+
+function mapHtml(big) {
+  const marks = big.rows.map((r) => ({ r, m: r.raw.match(/^' === PART (\d+):/) })).filter((x) => x.m);
+  if (marks.length !== Object.keys(PARTS).length) throw new Error("PARTS does not match the parts of the listing");
+  const where = (a, b) => `${a}-${b}</td><td>${Math.ceil(a / PAGE_LEN)}-${Math.ceil(b / PAGE_LEN)}`;
+  const parts = marks.map(({ r, m }, i) => {
+    const end = i + 1 < marks.length ? marks[i + 1].r.lineNo - 1 : big.lineCount;
+    return `<tr><td>Part ${m[1]}</td><td>${where(r.lineNo, end)}</td><td>${PARTS[m[1]]}</td></tr>`;
+  });
+  const tour = TOUR.map(([small, name, better]) => {
+    const at = big.rows.filter((r) => new RegExp(`^(SUB|FUNCTION) ${name}( |$)`).test(r.raw));
+    if (at.length !== 1) throw new Error(`tour: ${name} is defined ${at.length} times`);
+    return `<tr><td>${escHtml(small)}</td><td><code>${escHtml(name)}</code></td><td>${at[0].lineNo}</td><td>${escHtml(better)}</td></tr>`;
+  });
+  return `
+    <div class="card map">
+      <strong>MAP OF THIS LISTING.</strong> You do not have to type it to enjoy it. Start with the part you are curious about.
+      <table>
+        <tr><th></th><th>Lines</th><th>Pages</th><th></th></tr>
+        <tr><td>Main loop</td><td>${where(1, marks[0].r.lineNo - 1)}</td><td>names, then the loop that runs 60 times a second</td></tr>
+        ${parts.join("\n        ")}
+      </table>
+      <strong>YOU KNOW THIS ALREADY.</strong> Six routines, first small and then full size:
+      <table>
+        <tr><th>In the starter</th><th>Here</th><th>Line</th><th>What it does more</th></tr>
+        ${tour.join("\n        ")}
+      </table>
+    </div>`;
+}
+
+function buildHtmlMagazine(progs, steps) {
   const tocItems = progs
     .map(
       (p, idx) =>
         `<li><a href="#listing-${idx + 1}">Listing ${idx + 1}: ${escHtml(p.name)}</a> ` +
-        `(${p.lineCount} lines, S1=<code>${p.s1}</code>, S2=<code>${p.s2}</code>)</li>`
+        `(${p.lineCount} lines, S1=<code>${p.s1}</code>, S2=<code>${p.s2}</code>)</li>` +
+        (p.name === "STARTER.BAS" ? `\n      <li><a href="#steps">Make it grow</a>: four add-ons for the starter</li>` : "")
     )
     .join("\n      ");
 
@@ -179,31 +252,25 @@ function buildHtmlMagazine(progs) {
       const pagesHtml = Array.from({ length: pageCount }, (_, pg) => {
         const rows = p.rows.slice(pg * PAGE_LEN, (pg + 1) * PAGE_LEN);
         const last = rows[rows.length - 1];
-        const body = rows
-          .map(
-            (r) =>
-              `<span class="ln">${String(r.lineNo).padStart(4, " ")}</span> ` +
-              `<span class="src">${escHtml(r.raw.padEnd(72, " "))}</span> ` +
-              `<span class="chk">${r.code}</span>`
-          )
-          .join("\n");
+        const body = typed(rows);
         const head = `${escHtml(p.name)} page ${pg + 1} of ${pageCount}, lines ${rows[0].lineNo}-${last.lineNo}`;
         const foot =
           rows.length === PAGE_LEN
             ? `PAGE ${pg + 1} CHECKPOINT @ LINE ${last.lineNo}: S1=${hex2(last.s1)} S2=${hex2(last.s2)}`
             : `END @ LINE ${last.lineNo}: S1=${p.s1} S2=${p.s2}`;
-        return `<div class="page"><p class="page-head">${head}</p><pre class="listing">${body}</pre><p class="page-foot">${foot}</p></div>`;
+        return `<div class="page${pg + 1 === pageCount ? " last" : ""}"><p class="page-head">${head}</p><pre class="listing">${body}</pre><p class="page-foot">${foot}</p></div>`;
       }).join("\n");
       return `
   <section class="listing-section" id="listing-${idx + 1}">
     <h2>Listing ${idx + 1}: ${escHtml(p.name)}</h2>
     <p class="meta">Lines: <strong>${p.lineCount}</strong> | Program Checksum: <strong>S1=${p.s1} S2=${p.s2}</strong> | Max width: 72 columns</p>
+    ${p.name === "QBARRAGE.BAS" ? mapHtml(p) : ""}
     ${pagesHtml}
     <div class="card">
       <strong>PROGRAM CHECKSUM CARD (${escHtml(p.name)}):</strong>
       S1 = <code>${p.s1}</code> | S2 = <code>${p.s2}</code> | LINES = <code>${p.lineCount}</code>
     </div>${p.name === "STARTER.BAS" ? experimentsHtml(p) : ""}
-  </section>`;
+  </section>${p.name === "STARTER.BAS" ? stepsHtml(p, steps) : ""}`;
     })
     .join("\n");
 
@@ -239,6 +306,10 @@ function buildHtmlMagazine(progs) {
   .page-foot { margin-bottom: 18px; font-weight: bold; }
   #fullOut { white-space: pre-wrap; }
   .listing-section { page-break-before: always; }
+  .step { border-top: 1px solid var(--mid); padding-top: 12px; margin-bottom: 24px; }
+  .edit pre.listing { margin: 2px 0 10px 0; padding: 6px 12px; }
+  .map table { border-collapse: collapse; margin: 8px 0 14px 0; font-size: 13px; }
+  .map td, .map th { text-align: left; padding: 2px 12px 2px 0; vertical-align: top; }
   @media print {
     body, body.amber, body.paper { background: #fff; color: #000; max-width: none; margin: 10mm; font-size: 9.5pt; }
     header, .sidebar, pre.listing, .card { background: #fff; color: #000; border-color: #000; }
@@ -246,6 +317,12 @@ function buildHtmlMagazine(progs) {
     .ln { color: #555; }
     .toolbar, .proof-box { display: none; }
     .page { break-after: page; }
+    .page.last { break-after: auto; }
+    .card { break-inside: avoid; }
+    .edit, .map { break-inside: avoid; }
+    .step + .step { break-before: page; }
+    .map { break-after: page; }
+    .map table { font-size: 8.5pt; }
     .page-head, .page-foot { color: #000; }
     pre.listing { font-size: 8.5pt; line-height: 1.2; overflow: visible; }
   }
@@ -305,6 +382,7 @@ function buildHtmlMagazine(progs) {
     <p>Commands are typed in a terminal, in the folder with your files. To start a program you compiled there, put <code>.\\</code> (Windows PowerShell) or <code>./</code> (Linux, macOS) before its name: <code>./starter</code>. If a new program behaves like the one before it, delete <code>internal/temp/qbx.o</code> in the QB64-PE folder and compile again.</p>
     <ol>
       <li>Start with <strong>Listing 1 (STARTER.BAS)</strong>: two pages, a complete game for two. Compile with <code>qb64pe -x STARTER.BAS -o starter</code> and play. If it does not compile, compare the line the compiler names with the page.</li>
+      <li>Make it yours: change a line, then type the <strong>add-ons</strong>. Each fits on a page and leaves you with a complete game.</li>
       <li>Before the long listing, type <strong>Listing 2 (PROOF.BAS)</strong>, the proofreader, and compile with <code>qb64pe -x PROOF.BAS -o proof</code>.</li>
       <li>Run <code>proof --selftest</code>. It checks <code>10 PRINT "SYSOP READY"</code> and must print <code>SELFTEST PASS (sample=F45)</code>.</li>
       <li>Type <strong>Listing 3 (QBARRAGE.BAS)</strong>, then run <code>proof QBARRAGE.BAS</code> and compare every 3-hex code plus the final <code>S1</code> and <code>S2</code> program card.</li>
@@ -329,6 +407,7 @@ function buildHtmlMagazine(progs) {
     <p style="margin:0 0 6px 0;">Check a whole typed file against the magazine checksum card:
       <select id="progSel" onchange="checkWholeFile()" style="background:var(--codebg);color:var(--hi);border:1px solid var(--fg);font-family:inherit;padding:2px 6px;">
         <option value="STARTER.BAS">STARTER.BAS</option>
+        ${steps.map((p, i) => `<option value="${p.name}">MYGAME.BAS after add-on ${i + 1}</option>`).join("\n        ")}
         <option value="PROOF.BAS">PROOF.BAS</option>
         <option value="QBARRAGE.BAS" selected>QBARRAGE.BAS</option>
       </select>
@@ -340,7 +419,7 @@ ${sections}
 <script>
 const SHEETS = ${JSON.stringify(
   Object.fromEntries(
-    progs.map((p) => [
+    [...progs, ...steps].map((p) => [
       p.name,
       { s1: p.s1, s2: p.s2, codes: p.rows.map((r) => r.code) },
     ])
@@ -371,11 +450,12 @@ function main() {
 
   fs.mkdirSync(LISTING_DIR, { recursive: true });
   const progs = [];
+  const steps = [];
 
-  for (const fname of TARGETS) {
+  for (const fname of [...TARGETS, ...STEPS.map((s) => `steps/${s.file}`)]) {
     const srcPath = path.join(ROOT, fname);
     const prog = analyzeProgram(srcPath);
-    progs.push(prog);
+    (TARGETS.includes(fname) ? progs : steps).push(prog);
     const stem = path.basename(fname, ".BAS");
     const txtPath = path.join(LISTING_DIR, `${stem}.listing.txt`);
     const chkPath = path.join(LISTING_DIR, `${stem}.chk`);
@@ -402,7 +482,7 @@ function main() {
   }
 
   const htmlPath = path.join(LISTING_DIR, "qbarrage-magazine.html");
-  fs.writeFileSync(htmlPath, buildHtmlMagazine(progs), "utf8");
+  fs.writeFileSync(htmlPath, buildHtmlMagazine(progs, steps), "utf8");
   console.log(`[typeset] magazine HTML written to listing/qbarrage-magazine.html`);
 }
 

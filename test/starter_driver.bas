@@ -1,5 +1,6 @@
 ' test/starter_driver.bas - drives the real STARTER.BAS routines without a
-' window. test/make_game_test.mjs joins this file and the listing.
+' window. test/make_game_test.mjs joins this file and the listing. It also
+' joins it with the last add-on in steps/, filling in the two @ lines.
 DIM fails, canvas AS LONG, city, n, a, p, hits(1 TO 2), x, want, got
 canvas = _NEWIMAGE(640, 400, 32)
 _DEST canvas: _SOURCE canvas
@@ -23,6 +24,7 @@ NEXT a
 ' 2. In every city each player can win the round
 FOR city = 1 TO 12
     FOR who = 1 TO 2
+        ' @next city
         BuildCity
         IF ABS(wind) > GUST THEN fails = fails + 1: Tell "FAIL: wind"
         loser = 0: n = 0
@@ -46,6 +48,7 @@ IF _COMMANDCOUNT > 0 THEN
     ShowTop "PLAYER 1": LOCATE 2, 2: PRINT "ANGLE (1-89)? 62";
     _SAVEIMAGE COMMAND$(1), canvas
 END IF
+' @more tests
 IF fails > 0 THEN SYSTEM 1
 Tell "STARTER TESTS PASS (real STARTER.BAS: 5 landings, 24 rounds won, own goal)"
 SYSTEM 0

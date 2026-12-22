@@ -166,6 +166,13 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 **Exit:** all three CI jobs build, unpack and run their archive. Not covered: signing for Windows and macOS, which costs money, and Intel Macs.
 
+## Wave 21: from the small game to the big one (done)
+
+- Four add-ons for the starter in `steps/`, one printed page each, with one idea and two questions per page. The typesetter compares the real files, prints only what changes, and stops if the printed changes do not produce the next file exactly.
+- The big listing opens with a map of its parts and a table that points from each routine of the small game to its full-size version.
+
+**Exit:** every add-on compiles on every OS. The last one, which contains all four, passes the starter's tests and its own: the same city everywhere, solid windows, and a computer that finds the roof within 20 throws in at least 160 of 200 cities. Whether the pages read well to a newcomer is part of [issue 4](https://github.com/pueo-labs/qbarrage/issues/4).
+
 ## Still open
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).
