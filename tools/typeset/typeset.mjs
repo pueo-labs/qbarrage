@@ -397,6 +397,7 @@ function buildHtmlMagazine(progs, steps) {
       <li>If your next few codes match the page one line further down, you dropped a line: type it in. If they match one line further up, you have an extra line. If only that one code differs, retype that line.</li>
       <li>Save and go back to step 1. Your row numbers match the printed line numbers again up to the next mistake.</li>
     </ol>
+    <p>Prefer to catch mistakes as you type? Instead of using the editor and page checks, run <code>proof --enter MYGAME.BAS STARTER.chk</code> beside the matching sheet. Type each source line without its number or code, including blank lines. Press Return. A different code means try that line again. A suggested skip is only a guess. Enter <code>*Q</code> alone to pause. Repeat the command to verify the saved lines and resume. If you edited a line, fix it in the editor first. Codes can coincide, so still compare the text when something looks wrong.</p>
     <p>If you also have the checksum sheet <code>QBARRAGE.chk</code>, <code>proof --check QBARRAGE.BAS QBARRAGE.chk</code> does the search for you and names the page and row. Its guide is advice: only matching codes, S1 and S2 make a PASS.</p>
   </div>
 

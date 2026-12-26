@@ -193,6 +193,10 @@ Two independent reviews, one of the new game and one of the whole repository. Ea
 
 **Not done:** rules that restrict who may push to `main` or change a release. That is the owner's decision.
 
+## Checked console entry
+
+`proof --enter MYGAME.BAS listing/STARTER.chk` checks each line before appending. The tests feed clean and damaged lines, skip one, pause, resume, and try damaged files and sheets. In the reader trial, offer both editor and console routes and record time per correction.
+
 ## Still open
 
 - Compare throw arrival gaps on a real LAN with the [spectator timing probe](docs/protocol.md#timing-a-throw-from-a-spectator) before changing server writes (#34).
