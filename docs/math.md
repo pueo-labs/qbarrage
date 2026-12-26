@@ -92,6 +92,8 @@ For a `ZIP` bounce at `(xb, yb)` with instantaneous velocity `(vx, vy) = (s v co
 
 ### 1.7 Exact power solver for target (dx, dy) and AI learning
 
+The type-in game (`QBARRAGE.BAS`) launches at `(pX + 9s, pY + 15)`. For network play use `(pX + 8s, pY + 14)` and the [server hit tests](protocol.md#throw-rules).
+
 Given a launch point `(x0, y0)`, target `(xt, yt)`, side sign `s in {+1, -1}`, horizontal target distance `dx = s (xt - x0) > 0`, height difference `dy = yt - y0`, effective tailwind `a_eff = s a_w`, and candidate elevation `theta in (0, 90)` degrees, eliminate `v t` between the two closed-form equations **[derived]**:
 
     dx sin(theta) - dy cos(theta) = (1/2) (g cos(theta) + a_eff sin(theta)) t^2

@@ -58,6 +58,15 @@ Everything after `TURN` is live. A throw is reported as `SHOT`, `IMPACT`, then `
 
 A receiver that stops reading is dropped, not waited for: when a socket's send buffer is full the QB64-PE runtime marks the connection closed, so a stalled spectator cannot hold up the match.
 
+## Throw rules
+
+Use `POS n pX pY` as the player's feet. In [NETPLAY.BAS](../NETPLAY.BAS), `SimThrow` uses a 640 by 400 grid with y increasing upward. A building `SKY x w h` fills columns x through x + w - 1 and rows 0 through h - 1.
+
+1. Launch at `(pX + 8s, pY + 14)`, with `s = +1` for seat 1 and `s = -1` for seat 2. Use the [flight equations and pixel walk](math.md#part-1-ballistics) at 60 ticks per second. Round each coordinate with `floor(value + 0.5)`. When step times tie, step in y first.
+2. After each pixel step, leaving either side or falling below y = 0 gives `OFF`. A throw can fly above y = 399 and return. On the grid, test both players before terrain, including the thrower. A direct hit requires `abs(x - pX) <= 6` and `pY <= y <= pY + 16`.
+3. On solid terrain, check splash damage. A hit within 16 pixels of a player's center, `(x - pX)^2 + (y - (pY + 8))^2 <= 256`, gives `PLAYER n`. Otherwise the impact is `SKY`. The crater radius is 12 pixels.
+4. The other player scores when a player is hit, even on a self-hit. The first player to reach `--win-score` (default 3) wins. Read the final `SCORE a b` in seat order. Both players receive `BYE match complete`.
+
 ## Client to server
 
 | line | meaning |

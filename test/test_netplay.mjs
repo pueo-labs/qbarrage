@@ -433,61 +433,65 @@ async function testRealBotVsTelnetMatch() {
   }
 }
 
+async function playReference(port) {
+  const { stdout } = await execFileAsync(process.execPath,
+    ["tools/example-agent/agent.mjs", "127.0.0.1", String(port), "REF-AGENT"],
+    { timeout: 15000 });
+  check(stdout.includes("server closed: BYE match complete"), `agent did not finish: ${stdout}`);
+}
+
+async function playWithoutAiming(join) {
+  const c = await join("PLAY", { wait: "SEAT 1" });
+  for (let throws = 0; throws <= 20; throws++) {
+    const event = await c.waitFor((l) => l === "TURN 1" || l.startsWith("BYE "), "control turn or end");
+    if (event === "BYE match complete") return;
+    check(event === "TURN 1" && throws < 20, `control failed to finish: ${c.all}`);
+    c.sendRaw("FIRE 0 1\n");
+  }
+}
+
 async function testExampleAgentVsServerAiAndKeepAlive() {
-  const port = 41994;
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "qbarrage-log-"));
-  const logFile = path.join(logDir, "match.log");
-  const srv = await startServer([
-    "--serve", String(port),
-    "--seed", "1337",
-    "--win-score", "1",
-    "--vs-ai", "2",
-    "--keep-alive",
-    "--log", logFile,
-  ]);
-  try {
-    // Match 1: reference Node agent vs built-in server AI
-    await new Promise((resolve, reject) => {
-      const ag = spawn(process.execPath, ["tools/example-agent/agent.mjs", "127.0.0.1", String(port), "REF-AGENT"], {
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      let out = "";
-      ag.stdout.on("data", (d) => (out += d.toString()));
-      ag.stderr.on("data", (d) => (out += d.toString()));
-      const t = setTimeout(() => {
-        ag.kill();
-        reject(new Error(`Reference agent timed out: ${out}`));
-      }, 15000);
-      ag.on("exit", (code) => {
-        clearTimeout(t);
-        if (code !== 0 || !out.includes("server closed: BYE")) {
-          reject(new Error(`Reference agent failed (${code}): ${out}`));
-        } else {
-          resolve();
-        }
-      });
+  // Same keep-alive seed sequence for both agents. Measured 6 wins vs 0.
+  const seeds = [1337, 18939, 43899, 65999, 59317, 21526];
+  const matches = seeds.length;
+  const passes = (wins) => wins >= 4;
+  async function series(port, control) {
+    const file = path.join(logDir, `${port}.log`);
+    const args = ["--seed", String(seeds[0]), "--win-score", "1", "--vs-ai", "2", "--keep-alive", "--log", file];
+    await withServer(port, args, async (join) => {
+      for (let i = 0; i < matches; i++) {
+        if (i) await sleep(400);
+        if (control) await playWithoutAiming(join);
+        else await playReference(port);
+      }
+      // A fresh, silent connection should still get the first seat.
+      if (!control) {
+        await sleep(400);
+        const c = await join();
+        await c.waitFor((l) => l === "HELLO qbarrage 1", "keep-alive HELLO");
+        await c.waitFor((l) => l === "SEAT 1", "keep-alive SEAT 1");
+        c.sendRaw("QUIT\n");
+      }
     });
-
-    // Verify keep-alive reset server for Match 2 by connecting a fresh client
-    await sleep(400);
-    const c = new LineClient(port);
-    try {
-      await c.connect();
-      await c.waitFor((l) => l === "HELLO qbarrage 1", "keep-alive match 2 HELLO");
-      await c.waitFor((l) => l === "SEAT 1", "keep-alive match 2 SEAT 1");
-      c.sendRaw("QUIT\n");
-    } finally {
-      c.close();
-    }
-
-    // Verify server --log wrote match events
-    const logTxt = fs.readFileSync(logFile, "utf8");
-    if (!logTxt.includes("ROUND 1") || !logTxt.includes("SHOT ") || !logTxt.includes("SCORE ")) {
-      throw new Error(`Server replay log incomplete: ${logTxt}`);
-    }
-    console.log("[ok] reference JS agent vs --vs-ai, --keep-alive reset, and --log transcript passed");
+    const log = fs.readFileSync(file, "utf8");
+    const rounds = log.split(/^ROUND 1 /m).slice(1, matches + 1);
+    check(rounds.length === matches, `missing rounds: ${log}`);
+    return rounds.filter((round, i) => {
+      check(round.startsWith(`SEED=${seeds[i]} `), `wrong keep-alive seed: ${round}`);
+      const scores = round.match(/^SCORE .*$/gm) ?? [];
+      check(/^SHOT 1 /m.test(round) && scores.length === 1 &&
+        ["SCORE 1 0", "SCORE 0 1"].includes(scores[0]), `incomplete match: ${round}`);
+      return scores[0] === "SCORE 1 0";
+    }).length;
+  }
+  try {
+    const control = await series(41973, true);
+    check(!passes(control), `FIRE 0 1 passed the aim threshold: ${control}/${matches}`);
+    const wins = await series(41994, false);
+    check(passes(wins), `reference agent won ${wins}/${matches}, expected at least 4`);
+    console.log(`[ok] --vs-ai 2 wins: reference ${wins}/${matches}, FIRE 0 1 ${control}/${matches}, --keep-alive and --log passed`);
   } finally {
-    srv.proc.kill();
     fs.rmSync(logDir, { recursive: true, force: true });
   }
 }
