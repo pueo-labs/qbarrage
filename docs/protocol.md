@@ -110,3 +110,21 @@ Every record is checked for its fields, ranges and place in the sequence before 
 Input options: `--input file` reads commands appended to a file (for scripts), and `--line-input` waits for a full line only on your throw. On Linux and macOS the client switches the terminal to unbuffered input with `stty` and restores it on exit. On Windows it reads key positions as a US keyboard; with another layout use `--line-input`. Digits come from the top row there: the number pad shares its key codes with the arrow keys, so both are ignored.
 
 The skyline shows `.` along the last throw and `*` where the server says it landed, also on top of a player.
+
+## Timing a throw from a spectator
+
+For [issue 34](https://github.com/pueo-labs/qbarrage/issues/34), use the optional Node test probe with an explicitly chosen match. It sends only `WATCH` and `PING`, waits for complete lines and writes one JSON report to standard output. It records no names, chat, addresses or terrain. A one-minute deadline and 1 MiB input limit bound the run.
+
+Run these commands in three terminals from the checkout. Start the player after the probe prints its ready message.
+
+    build/netplay --serve 4000 --seed 4242 --vs-ai 2 --seat-wait 2
+    node test/turn_gap.mjs 127.0.0.1 4000
+    node tools/example-agent/agent.mjs 127.0.0.1 4000
+
+For an authorized two-machine comparison on a trusted LAN, add `--lan` to the server and run only the probe on the second machine with the server's LAN address. The protocol is cleartext. Keep the seed, player, hardware and receiver fixed. Repeat each configuration and compare medians and individual samples within each category.
+
+- `pingMs` includes server scheduling and command processing. It is an application round trip.
+- `shotMs` measures arrival of the complete SHOT line since connect. `gapMs` measures the interval from that line to the complete next TURN or final BYE. Separate ordinary turns, next-round snapshots and match endings using `end`.
+- `shotEvent` and `endEvent` count receiver data callbacks from one. Equal event numbers mean both line endings arrived in the same callback. TCP may split or combine writes arbitrarily. This observation cannot establish packet counts, server send time or the cause of delay.
+
+The automated loopback test checks parsing and completion without a timing threshold. A real link comparison is still required before deciding whether to batch server writes.

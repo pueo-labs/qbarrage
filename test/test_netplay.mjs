@@ -3,6 +3,8 @@
 // malformed-input, policy, and bot-match test suite for NETPLAY.BAS.
 
 import net from "node:net";
+import assert from "node:assert/strict";
+import { timingTrace, watchTiming } from "./turn_gap.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -842,10 +844,48 @@ async function testAbsentPlayers() {
   console.log("[ok] absent players: three forfeits end a match, an endless wait frees the seat");
 }
 
+async function testTurnGap() {
+  let ready = 0;
+  const trace = timingTrace(() => ready++);
+  trace(Buffer.from("SPEC\r\nPO"), 3);
+  trace(Buffer.from("NG\nTURN 1\nSHOT 1 30 40\r"), 4);
+  trace(Buffer.from("\nIMPACT 1 2 SKY\nTU"), 5);
+  trace(Buffer.from("RN 2\nSHOT 2 30 40\nIMPACT 1 2 PLAYER 1\nSCORE 0 1\n"), 30);
+  trace(Buffer.from("ROUND 2\nTURN 2\nSHOT 2 30 40\nIMPACT 1 2 PLAYER 1\n"), 40);
+  const report = trace(Buffer.from("SCORE 0 2\nBYE match complete\n"), 42);
+  assert.equal(ready, 1);
+  assert.equal(report.pingMs, 4);
+  assert.deepEqual(report.throws.map((t) => [t.end, t.gapMs]), [["turn", 25], ["round", 10], ["match", 2]]);
+  assert.throws(() => timingTrace()(Buffer.from("SHOT 1 30 40\n"), 0), /unexpected/);
+  assert.throws(() => timingTrace()(Buffer.from("SPEC\nSHOT 1 30 40\nTURN 2\n"), 0), /IMPACT/);
+  assert.throws(() => timingTrace()(Buffer.from("BYE server is full\n"), 0), /incomplete/);
+  assert.throws(() => timingTrace()(Buffer.alloc(122), 0), /oversized/);
+  assert.throws(() => timingTrace()(Buffer.from("x".repeat(121) + "\n"), 0), /oversized/);
+  const coalesced = timingTrace()(Buffer.from(
+    "SPEC\nPONG\nSHOT 1 30 40\nIMPACT 1 2 PLAYER 2\nSCORE 3 0\nBYE match complete\n"), 10);
+  assert.equal(coalesced.throws[0].gapMs, 0);
+  assert.equal(coalesced.events, 1);
+  await assert.rejects(execFileAsync(process.execPath, ["test/turn_gap.mjs", "localhost", "65536"]),
+    (error) => error.code === 2 && error.stderr.includes("Usage"));
+  assert.throws(() => timingTrace()(Buffer.alloc(1024 * 1024 + 1), 0), /exceeds/);
+  await withServer(41998, ["--vs-ai", "2", "--seed", "4242"], async () => {
+    const ready = Promise.withResolvers();
+    const [live] = await Promise.all([
+      watchTiming("127.0.0.1", 41998, ready.resolve),
+      ready.promise.then(() => playReference(41998)),
+    ]);
+    assert.equal(live.throws.at(-1).end, "match");
+    assert.ok(live.throws.some((t) => t.end === "round"));
+    assert.ok(live.throws.every((t) => t.gapMs >= 0 && t.shotEvent <= t.endEvent));
+    console.log("[ok] loopback spectator timing", JSON.stringify(live));
+  });
+}
+
 async function main() {
   // Each suite owns its port and server process, so they run side by side.
   const results = await Promise.allSettled([
     testPolicy(),
+    testTurnGap(),
     testArenaBench(),
     testLoopbackPolicyLive(),
     testProtocolAndFuzz(),
