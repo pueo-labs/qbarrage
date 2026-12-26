@@ -62,6 +62,6 @@ Any language that can open a TCP socket and read newline-delimited ASCII lines c
 2. Send `PLAY` or `NAME <name>` to take a seat without waiting, then record your `SEAT n` (`1` = left, `s = +1`; `2` = right, `s = -1`).
 3. Populate a `640 x 400` boolean grid from `SKY x w h` lines (ground is `y = 0`, sky is `y = 399`) and update it on every `CRATER x y r` by clearing `(ix - x)^2 + (iy - y)^2 <= r^2`. Clear the whole grid on `SEED`.
 4. Read `POS 1 x y`, `POS 2 x y`, and `WIND a`.
-5. When `TURN <your_seat>` arrives, solve for `(angle, power)` using [docs/math.md](math.md) Section 1.7 and send `FIRE <angle> <power>\n`.
+5. When `TURN <your_seat>` arrives, use the [server launch point and hit tests](protocol.md#throw-rules) with the [power solver](math.md#17-exact-power-solver-for-target-dx-dy-and-ai-learning) and send `FIRE <angle> <power>\n`.
 6. Treat `ERR` after a `FIRE` as "not thrown": it is still your turn, so wait a second and send a legal throw again. Otherwise the turn is lost when its 60 seconds run out.
 7. Ignore `INFO` lines (reserved for human-readable `HELP`, `MAP`, and `STATUS` output).

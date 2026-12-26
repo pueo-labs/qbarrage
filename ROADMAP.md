@@ -54,7 +54,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - `NETPLAY.BAS` (the only file allowed to open sockets):
   - Authoritative TCP server (`--serve port` headless and `--host port` interactive) speaking [docs/protocol.md](docs/protocol.md) v1, plus `--vs-ai [1|2|3]`, spectator `WATCH`, telnet `HELP`, `MAP` (ASCII skyline), and `PING`/`PONG`.
   - Loopback-only accept policy by default (`127.0.0.1` / `::1`), with explicit `--lan` and `--internet` opt-ins displaying plain cleartext/port notices.
-  - Graphical phosphor client (`--join host:port`) reconstructing terrain from `SKY` and `CRATER` lines.
+  - Terminal client (`--join host:port`) reconstructing terrain from `SKY` and `CRATER` lines. Wave 7 added `--ansi` and `--amber`.
 - Automated TCP integration and fuzz tests (`test/test_netplay.mjs` + BASIC policy self-test):
   - Full match over loopback TCP, 1-byte fragmented stream delivery, Telnet IAC stripping, >120-byte/malformed lines returning `ERR` without crashing, and non-loopback address rejection before `HELLO`.
 

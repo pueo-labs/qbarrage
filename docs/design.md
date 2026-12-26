@@ -103,7 +103,7 @@ When every arc is blocked, an opponent tries a new angle each turn and digs its 
 - **Dedicated headless server (`--serve port`):** runs with `$CONSOLE` / text logging for automated matches, agent arenas, and telnet sessions, including optional `--vs-ai [1|2|3]` so one telnet player or AI agent can duel the built-in opponent.
 - **Telnet ergonomics:** `HELP`, `MAP` (ASCII skyline over `INFO` lines), and `PING`/`PONG` make raw telnet play genuinely fun while keeping machine-parseable protocol lines completely clean.
 - **Spectator support:** extra connections (or explicit `WATCH`) receive the live match feed as read-only observers.
-- **Graphical client (`--join host:port`):** renders the authoritative server state using the same phosphor CRT engine.
+- **Terminal client (`--join host:port`)** rebuilds the skyline from `SKY` and `CRATER`. Use `--ansi` for green or `--amber` for amber.
 
 ## NO CARRIER: the cover-disk game
 
