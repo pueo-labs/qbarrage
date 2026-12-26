@@ -54,6 +54,12 @@ For colorized phosphor terminal play with live parabolic trajectory arcs (`.` an
    ```
    Side A uses tier `--t1` and side B tier `--t2`. Every skyline is played twice with the rooftops swapped, and the score comes with a 95% interval ([math.md](math.md) 1.9). Twenty rounds are rarely enough to tell two tiers apart; 300 take a few seconds.
 
+## How the reference agent handles a blocked skyline
+
+The agent searches whole angles from 10 through 86 degrees, starting near the wind optimum. It rounds the solved power to a legal integer before walking each arc against the current skyline and both players. The first predicted hit wins the search. If every route is blocked, it prefers a path that could reach the target once the obstruction clears. Among those paths it picks the crater nearest the target outside its own splash radius. If no such crater is available, it cycles through full-power angles from 30 through 82.
+
+The agent skips its last accepted angle until it tries another or gets a fresh round. A refused command never became a shot, so the agent can retry that command unchanged. To replay the regression case, add `--seed 2001 --vs-ai 3 --log match.log` to a fresh server. Compare consecutive `SHOT 1` records within each round. The TCP suite checks seeds 2001 through 2060.
+
 ## Writing your own agent
 
 Any language that can open a TCP socket and read newline-delimited ASCII lines can play qbarrage:

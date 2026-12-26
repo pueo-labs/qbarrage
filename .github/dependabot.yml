@@ -3,7 +3,14 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /test/protected
+    schedule:
+      interval: daily
+    groups:
+      test-images:
+        update-types: ["minor", "patch"]
