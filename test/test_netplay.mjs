@@ -496,6 +496,46 @@ async function testExampleAgentVsServerAiAndKeepAlive() {
   }
 }
 
+// Seed 2001 exposed eight identical capped throws. Keep the broader sweep
+// so a different wind or skyline cannot bring that stall back unnoticed.
+async function testBlockedThrows() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qbarrage-aim-"));
+  const port = 41974;
+  let longest = 0, wins = 0;
+  try {
+    for (let seed = 2001; seed <= 2060; seed++) {
+      const file = path.join(dir, seed + ".log");
+      const args = ["--seed", String(seed), "--vs-ai", "3", "--log", file];
+      await withServer(port, args, async (_, srv) => {
+        await playReference(port);
+        // Wait for the listener to close before reusing its port.
+        for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+        check(srv.proc.exitCode === 0, `seed ${seed} did not exit cleanly`);
+      });
+      const log = fs.readFileSync(file, "utf8");
+      const final = log.match(/^SCORE .*$/gm)?.at(-1);
+      check(/^SCORE (3 [012]|[012] 3)$/.test(final), `seed ${seed} incomplete: ${final}`);
+      if (final.startsWith("SCORE 3 ")) wins++;
+      let last = "", run = 0, round = "";
+      for (const line of log.split(/\r?\n/)) {
+        if (line.startsWith("ROUND ")) {
+          round = line;
+          last = "";
+        }
+        if (!line.startsWith("SHOT 1 ")) continue;
+        run = line === last ? run + 1 : 1;
+        last = line;
+        longest = Math.max(longest, run);
+        check(run <= 2, `${round}: ${line} repeated ${run} times`);
+      }
+    }
+    check(longest > 0, "no agent throws recorded");
+    console.log(`[ok] reference vs tier 3, seeds 2001 to 2060: ${wins}/60 wins, longest run ${longest}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function testArenaBench() {
   const run = async (rounds, t1, t2, seed) => {
     const { stdout } = await execFileAsync(NETPLAY, ["--bench", rounds, "--t1", t1, "--t2", t2, "--seed", seed].map(String));
@@ -813,6 +853,7 @@ async function main() {
     testWatchersNeverPlay(),
     testSeatsStayReserved(),
     testExampleAgentVsServerAiAndKeepAlive(),
+    testBlockedThrows(),
     testLogTrouble(),
     testRateLimitSparesThrows(),
     testAgentRetries(),

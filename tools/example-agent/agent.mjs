@@ -22,6 +22,7 @@ const pos = { 1: { x: 80, y: 120 }, 2: { x: 560, y: 120 } };
 let seat = 0;
 let wind = 0;
 let turnCount = 0;
+let lastAngle = null;
 let pending = ""; // a throw the server has not answered yet
 let tries = 0;
 
@@ -63,19 +64,42 @@ function solvePower(x0, y0, xt, yt, s, aw, angDeg) {
   return (100 * v) / VMAX;
 }
 
-function arcClears(x0, y0, s, aw, angDeg, pwr, xt) {
+// Match SimThrow at integer power. Zero means a direct hit or splash,
+// a positive distance ranks a crater and Infinity rejects self-hits and OFF.
+function missDistance(x0, y0, s, aw, angDeg, pwr, xt, yt) {
   const v = (VMAX * pwr) / 100;
   const rad = (angDeg * Math.PI) / 180;
-  for (let t = DT; t < 8.0; t += DT) {
+  const self = pos[seat];
+  let ix = x0, iy = y0;
+  for (let t = DT; t < 15.0; t += DT) {
     const x = x0 + s * v * Math.cos(rad) * t + 0.5 * aw * t * t;
     const y = y0 + v * Math.sin(rad) * t - 0.5 * GRAV * t * t;
-    const ix = Math.round(x);
-    const iy = Math.round(y);
-    if (Math.abs(x - xt) < 10) return true;
-    if (ix < 0 || ix >= SCRW || iy < 0) return false;
-    if (iy < SCRH && sky[iy * SCRW + ix] > 0) return false;
+    const tx = Math.round(x), ty = Math.round(y);
+    const dx = Math.abs(tx - ix), dy = Math.abs(ty - iy);
+    const sx = Math.sign(tx - ix), sy = Math.sign(ty - iy);
+    // Bound the walk even if an invalid position or wind arrives over TCP.
+    const steps = dx + dy;
+    if (!Number.isSafeInteger(steps) || steps > 64) return Infinity;
+    let nextX = 0.5 / dx, nextY = 0.5 / dy;
+    for (let i = 0; i < steps; i++) {
+      if (nextX < nextY) {
+        ix += sx;
+        nextX += 1 / dx;
+      } else {
+        iy += sy;
+        nextY += 1 / dy;
+      }
+      if (ix < 0 || ix >= SCRW || iy < 0) return Infinity;
+      if (iy >= SCRH) continue;
+      if (Math.abs(ix - self.x) <= 6 && Math.abs(iy - self.y - 8) <= 8) return Infinity;
+      if (Math.abs(ix - xt) <= 6 && Math.abs(iy - yt) <= 8) return 0;
+      if (sky[iy * SCRW + ix] > 0) {
+        if (Math.hypot(ix - self.x, iy - self.y - 8) <= 16) return Infinity;
+        return Math.max(0, Math.hypot(ix - xt, iy - yt) - 16);
+      }
+    }
   }
-  return false;
+  return Infinity;
 }
 
 function chooseShot() {
@@ -93,19 +117,33 @@ function chooseShot() {
     if (optA > 75) optA = 75;
   }
 
-  for (let off = 0; off <= 44; off += 2) {
+  // Rank blocked paths by how close their craters would be to the target.
+  // Skip the previous angle so a capped throw cannot drill one spot forever.
+  let best = null;
+  let nearest = Infinity;
+  const minAngle = 10, maxAngle = 86;
+  for (let off = 0; off <= maxAngle - minAngle; off++) {
     for (const dir of off === 0 ? [0] : [1, -1]) {
       const ang = Math.round(optA + dir * off);
-      if (ang < 10 || ang > 86) continue;
-      const pwr = solvePower(x0, y0, xt, yt, s, wind, ang);
-      if (pwr >= 5 && pwr <= 100 && arcClears(x0, y0, s, wind, ang, pwr, xt)) {
-        return { ang, pwr: Math.max(1, Math.min(100, Math.round(pwr))) };
+      if (ang === lastAngle || ang < minAngle || ang > maxAngle) continue;
+      const solved = solvePower(x0, y0, xt, yt, s, wind, ang);
+      const pwr = solved > 0 ? Math.max(1, Math.min(100, Math.round(solved))) : 100;
+      const miss = missDistance(x0, y0, s, wind, ang, pwr, xt, yt);
+      if (miss === 0) return { ang, pwr };
+      // Prefer digging along an arc that could reach the target. The
+      // penalty exceeds every possible in-bounds distance.
+      const rank = solved > 0 && solved <= 100 ? miss : miss + SCRW + SCRH;
+      if (rank < nearest) {
+        nearest = rank;
+        best = { ang, pwr };
       }
     }
   }
-  // Fallback: blast through the tallest blocking building along a 55-deg arc
-  const fb = solvePower(x0, y0, xt, yt, s, wind, 55);
-  return { ang: 55, pwr: Math.max(10, Math.min(100, Math.round(fb > 0 ? fb : 65))) };
+  if (best) return best;
+  // Nothing safe to dig. Cycle through full-power arcs without repeating.
+  let ang = 30 + (turnCount * 13) % 53;
+  if (ang === lastAngle) ang = ang === 82 ? 30 : ang + 1;
+  return { ang, pwr: 100 };
 }
 
 const sock = net.createConnection({ host: HOST, port: PORT }, () => {
@@ -145,6 +183,7 @@ function handleLine(line) {
   } else if (cmd === "SEED") {
     clearSky();
     turnCount = 0;
+    lastAngle = null;
   } else if (cmd === "SKY") {
     addBuilding(Number(parts[1]), Number(parts[2]), Number(parts[3]));
   } else if (cmd === "POS") {
@@ -162,6 +201,7 @@ function handleLine(line) {
     tries = 1;
     sock.write(pending);
   } else if (cmd === "TURN" || cmd === "SHOT") {
+    if (cmd === "SHOT" && Number(parts[1]) === seat) lastAngle = Number(parts[2]);
     pending = "";
   } else if (cmd === "ERR") {
     console.log(`[agent] server: ${plain(line)}`);
