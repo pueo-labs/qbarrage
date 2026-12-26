@@ -77,6 +77,7 @@ It is a clean-room homage to the artillery games that came with early PCs. No co
 ./build/nocarrier                      # the story game (--mute for silence)
 ./build/qbarrage                       # offline hot-seat or versus the computer
 ./build/proof QBARRAGE.BAS             # print the proof code of every typed line
+./build/proof --enter MYGAME.BAS listing/STARTER.chk  # check each line on Return, *Q to pause
 ./build/proof --pages QBARRAGE.BAS     # one checkpoint per printed page
 ./build/proof --check QBARRAGE.BAS listing/QBARRAGE.chk  # find mistakes against the sheet
 ./build/netplay --serve 4000           # headless loopback-only TCP server

@@ -39,6 +39,14 @@ ELSEIF arg1 = "--page" AND _COMMANDCOUNT >= 3 THEN
     IF pageNo < 1 THEN PRINT "ERROR: pages start at 1": SYSTEM 2
     PrintReport COMMAND$(3), pageNo
     SYSTEM 0
+ELSEIF arg1 = "--enter" THEN
+    IF _COMMANDCOUNT <> 3 THEN
+        PRINT "Usage: proof --enter MYGAME.BAS QBARRAGE.chk"
+        SYSTEM 2
+    END IF
+    ON ERROR GOTO EntryError
+    IF EnterLines%(COMMAND$(2), COMMAND$(3)) THEN SYSTEM 0
+    SYSTEM 1
 ELSEIF arg1 = "--check" AND _COMMANDCOUNT >= 3 THEN
     IF CheckAgainstSheet%(COMMAND$(2), COMMAND$(3)) THEN
         SYSTEM 0
@@ -49,6 +57,10 @@ ELSE
     PrintReport arg1, 0
     SYSTEM 0
 END IF
+
+EntryError:
+PRINT "STOP: file or input error. Check the saved file."
+SYSTEM 2
 
 FUNCTION IsWordChar% (a AS LONG)
     IF (a >= 65 AND a <= 90) OR (a >= 48 AND a <= 57) THEN
@@ -404,4 +416,99 @@ FUNCTION CheckAgainstSheet% (srcPath AS STRING, chkPath AS STRING)
         PRINT "PROOF CHECK FAIL (" + Num$(errs) + " issue(s))"
         CheckAgainstSheet% = 0
     END IF
+END FUNCTION
+
+' Require numbered rows and a consistent trailer before appending.
+FUNCTION EntrySheet% (sheet AS STRING)
+    DIM f AS LONG, s AS STRING, prefix AS STRING, code AS STRING
+    DIM c AS LONG, a AS LONG, b AS LONG, last AS STRING
+    IF NOT _FILEEXISTS(sheet) THEN EXIT FUNCTION
+    f = FREEFILE
+    OPEN sheet FOR INPUT AS #f
+    DO WHILE NOT EOF(f)
+        LINE INPUT #f, s
+        s = StripCR$(s)
+        IF LEFT$(s, 5) = "PROG " THEN
+            last = "PROG " + Hex2$(a) + " " + Hex2$(b)
+            last = last + " " + Num$(pN)
+            IF s = last AND pN > 0 AND EOF(f) THEN EntrySheet% = -1
+            EXIT DO
+        END IF
+        prefix = Num$(pN + 1) + " "
+        code = RIGHT$(s, 3)
+        IF s <> prefix + code THEN EXIT DO
+        c = VAL("&H" + LEFT$(code, 2))
+        IF c > 250 OR Hex2$(c) <> LEFT$(code, 2) THEN EXIT DO
+        IF INSTR("0123456789ABCDEF", RIGHT$(code, 1)) = 0 THEN EXIT DO
+        a = (a + c) MOD 251: b = (b + a) MOD 251
+        pN = pN + 1
+        REDIM _PRESERVE pCode(1 TO pN) AS STRING
+        pCode(pN) = code
+    LOOP
+    CLOSE #f
+END FUNCTION
+
+FUNCTION EnterLines% (dest AS STRING, sheet AS STRING)
+    DIM f AS LONG, n AS LONG, raw AS STRING, code AS STRING
+    DIM c AS LONG, j AS LONG, tail AS STRING * 1
+    IF NOT EntrySheet%(sheet) THEN
+        PRINT "STOP: missing or invalid checksum sheet"
+        EXIT FUNCTION
+    END IF
+    f = FREEFILE
+    n = 1
+    IF _FILEEXISTS(dest) THEN
+        OPEN dest FOR INPUT AS #f
+        DO WHILE NOT EOF(f)
+            LINE INPUT #f, raw
+            LineProof StripCR$(raw), c, code
+            IF n > pN THEN
+                CLOSE #f
+                PRINT "STOP: extra file line " + Num$(n)
+                EXIT FUNCTION
+            END IF
+            IF code <> pCode(n) THEN
+                CLOSE #f
+                PRINT "STOP: file line " + Num$(n) + " " + Where$(n)
+                EXIT FUNCTION
+            END IF
+            n = n + 1
+        LOOP
+        CLOSE #f
+        OPEN dest FOR BINARY AS #f
+        IF LOF(f) > 0 THEN GET #f, LOF(f), tail
+        CLOSE #f
+        IF n > 1 AND n <= pN AND tail <> CHR$(10) THEN
+            PRINT "STOP: add a newline after the last saved line"
+            EXIT FUNCTION
+        END IF
+        IF n > 1 THEN
+            PRINT "RESUME: lines 1-" + Num$(n - 1) + " verified"
+        END IF
+    END IF
+    DO WHILE n <= pN
+        PRINT "Line " + Num$(n) + " " + Where$(n) + " (*Q stops)";
+        LINE INPUT " > ", raw
+        raw = StripCR$(raw)
+        IF UCASE$(raw) = "*Q" THEN EnterLines% = -1: EXIT FUNCTION
+        LineProof raw, c, code
+        IF code = pCode(n) THEN
+            OPEN dest FOR APPEND AS #f
+            PRINT #f, raw
+            CLOSE #f
+            n = n + 1
+        ELSE
+            PRINT CHR$(7) + "REFUSED line " + Num$(n);
+            PRINT " " + Where$(n) + " want " + pCode(n)
+            FOR j = n + 1 TO n + 2
+                IF j > pN THEN EXIT FOR
+                IF code = pCode(j) THEN
+                    PRINT "Maybe line " + Num$(j) + ". Skipped one?"
+                    EXIT FOR
+                END IF
+            NEXT j
+        END IF
+    LOOP
+    pN = 0
+    EnterLines% = CheckAgainstSheet%(dest, sheet)
 END FUNCTION

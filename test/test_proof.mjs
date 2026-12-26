@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { recoveryGuide } from "../tools/typeset/guide.mjs";
 
 const PROOF = process.argv[2];
@@ -185,7 +185,54 @@ async function magazineScript() {
   }
 }
 
+function checkedEntry() {
+  const sheet = "listing/STARTER.chk";
+  const clean = fs.readFileSync("STARTER.BAS", "utf8").replace(/\r/g, "");
+  const rows = clean.replace(/\n$/, "").split("\n");
+  const dest = path.join(dir, "my copy.bas");
+  const saved = () => fs.readFileSync(dest, "utf8").replace(/\r/g, "");
+  function feed(lines, wanted = 0, chk = sheet) {
+    // LINE INPUT waits for input at EOF. Always supply a terminator and a timeout.
+    const r = spawnSync(path.resolve(PROOF), ["--enter", dest, chk], {
+      input: [...lines, "*Q", ""].join("\n"), encoding: "utf8", timeout: 15000
+    });
+    check(!r.error && r.status === wanted, "entry " + (r.error || r.stdout.slice(-250)));
+    return r.stdout;
+  }
+
+  const done = feed(rows);
+  check(done.includes("PROOF CHECK PASS") && !done.includes("REFUSED") && saved() === clean, "clean entry");
+  fs.unlinkSync(dest);
+  const planted = rows.flatMap(line => [line + "X", line]);
+  const retry = feed(planted);
+  check(retry.match(/REFUSED line/g)?.length === rows.length && saved() === clean, "one refusal per row");
+  fs.unlinkSync(dest);
+  const first = feed([...rows.slice(0, 9), rows[10], ...rows.slice(9, 56)]);
+  check(first.includes("Maybe line 11") && first.includes("REFUSED line 10"), "skipped line");
+  check(saved() === rows.slice(0, 56).join("\n") + "\n", "pause on page two");
+  const resume = feed(rows.slice(56));
+  check(resume.includes("1-56 verified") && resume.includes("PROOF CHECK PASS") && saved() === clean, "resume");
+  check(feed([]).includes("PROOF CHECK PASS") && saved() === clean, "already complete");
+
+  for (const [text, warning] of [
+    [rows.slice(0, 55).concat("BAD").join("\n") + "\n", "file line 56 (page 2 row 1)"],
+    [rows[0], "add a newline"],
+    [clean + "BAD\n", "extra file line"]
+  ]) {
+    fs.writeFileSync(dest, text);
+    check(feed([], 1).includes(warning) && saved() === text, warning);
+  }
+  fs.unlinkSync(dest);
+  const bad = path.join(dir, "bad.chk");
+  for (const broken of ["", "2 D10\n", fs.readFileSync(sheet, "utf8").replace("PROG 24", "PROG 25")]) {
+    fs.writeFileSync(bad, broken);
+    check(feed([], 1, bad).includes("invalid checksum") && !fs.existsSync(dest), "invalid sheet");
+  }
+  console.log("PROOF ENTRY PASS (clean, refusals, hints, resume, damaged files and sheets)");
+}
+
 try {
+  checkedEntry();
   const results = await Promise.allSettled([...cases.map(runCase), cleanCase(), printOnlyRoute(), magazineScript(), droppedSpaces()]);
   const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);
   if (failed.length > 0) {
