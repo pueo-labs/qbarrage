@@ -143,6 +143,8 @@ async function fragmented() {
       c.raw(ch);
       if (ch === "\n") await sleep(20);
     }
+    // A newline sent by the server does not mean the client has taken the turn.
+    await c.shows("< TURN 1");
     c.type("50 70");
     await c.gets("FIRE 50 70");
   });
