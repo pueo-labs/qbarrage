@@ -68,7 +68,12 @@ THE OTHER PROGRAMS
     ${dot}proof${exe}        checks a listing you typed; run it from a terminal
     ${dot}netplay${exe}      play over a network; run it from a terminal
 
+ONE THROW
+Pick a card from puzzles.md. The roof strips and answer key are separate.
+After guessing, try ${dot}netplay${exe} --seed 1023 --puzzle 45 90 in a terminal.
+
 READ IT, CHANGE IT, TYPE IT
+Try ${dot}proof${exe} --enter MYGAME.BAS STARTER.chk to check each line.
 The source of every program is in this folder, and qbarrage-magazine.html is
 the printable listing with a proofreader in it; open it in a browser. The
 steps folder has the four add-ons for the starter. The compiler is QB64 Phoenix
@@ -97,6 +102,8 @@ for (const p of programs) {
 }
 fs.cpSync(path.join(root, "steps"), path.join(stage, "steps"), { recursive: true });
 for (const f of ["qbarrage-magazine.html", "STARTER.chk", "PROOF.chk", "QBARRAGE.chk"]) fs.copyFileSync(path.join(root, "listing", f), path.join(stage, f));
+const pages = ["puzzles.md", "puzzle-key.md", "puzzle-roofs.txt"];
+for (const f of pages) fs.copyFileSync(path.join(root, "docs", f), path.join(stage, f));
 fs.copyFileSync(path.join(root, "LICENSE"), path.join(stage, "LICENSE"));
 fs.cpSync(path.join(compiler, "licenses"), path.join(stage, "licenses"), { recursive: true });
 check(!/[^\x00-\x7f]/.test(guide) && guide.split("\n").every((l) => l.length <= 80), "PLAY.txt must be plain text, 80 columns");
@@ -118,6 +125,8 @@ try {
   run("proof", ["--selftest"], "PASS");
   for (const p of ["STARTER", "PROOF", "QBARRAGE"]) run("proof", ["--check", `${p}.BAS`, `${p}.chk`], "PASS");
   run("netplay", ["--test-policy"], "PASS");
+  run("netplay", ["--seed", "1023", "--puzzle", "45", "90"], "NEAREST 64 77");
+  for (const f of pages) check(fs.readFileSync(path.join(at, f)).equals(fs.readFileSync(path.join(root, "docs", f))), f + " changed in transit");
   check(fs.readdirSync(path.join(at, "licenses")).length > 25, "license texts are missing");
   // Nothing outside the archive but parts of the operating system
   if (process.platform === "darwin") {

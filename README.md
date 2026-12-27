@@ -32,6 +32,18 @@ Captured directly from `QBARRAGE.BAS` (zero external assets, pure BASIC drawing)
 
 ![qbarrage title screen over night skyline](docs/screenshots/title-green.png)
 
+## Try the new pages from source
+
+**One skyline, one throw.** Pick a [puzzle card](docs/puzzles.md) and try to hit the other rooftop on your first shot. When you have a guess, run the map locally. It checks all 9,100 choices without digging a single crater. Two cards have only one winning shot. Keep the answer key folded until everyone has tried.
+
+**Type the starter.** After [building](#build-and-run), run `./build/proof --enter MYGAME.BAS listing/STARTER.chk` in a terminal. Type the first line without the printed number or code. Try leaving out the underscore. A mismatched line stays out of the file. Type *Q alone to pause and repeat the command to resume. Short codes can coincide, so still review the text.
+
+| Correct a slip, then pause | Resume and finish the starter |
+| --- | --- |
+| ![PROOF refuses OPTION EXPLICIT and accepts OPTION _EXPLICIT on line 1](docs/screenshots/proof-entry.png) | ![PROOF verifies lines 1 to 103, catches NEXT rw on page 2 and passes after correction](docs/screenshots/proof-resume.png) |
+
+Captured from the Windows console with scripted keystrokes in two sessions. The second session starts with 103 saved lines.
+
 ## Play it now
 
 1. Download the archive for your system from the [latest release](https://github.com/pueo-labs/qbarrage/releases/latest): [Windows (x64)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-windows-x64.zip), [Linux (x64)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-linux-x64.tar.gz) or [macOS (Apple silicon)](https://github.com/pueo-labs/qbarrage/releases/latest/download/qbarrage-macos-arm64.tar.gz).

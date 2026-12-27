@@ -90,6 +90,7 @@ DIM SHARED ttyH AS LONG, escSkip AS INTEGER, shiftOn AS INTEGER
 
 CHDIR _STARTDIR$
 
+DIM puzzlePair(1 TO 2) AS LONG
 DIM mode AS STRING, portNum AS LONG, joinSpec AS STRING
 DIM policy AS INTEGER, botTier AS INTEGER, benchRounds AS INTEGER
 DIM benchT1 AS INTEGER, benchT2 AS INTEGER
@@ -115,6 +116,11 @@ DO WHILE i <= _COMMANDCOUNT
         mode = "bot": i = i + 1: joinSpec = COMMAND$(i)
     ELSEIF arg = "--watch" AND i < _COMMANDCOUNT THEN
         mode = "watch": i = i + 1: joinSpec = COMMAND$(i)
+    ELSEIF arg = "--puzzle" THEN
+        IF i + 2 > _COMMANDCOUNT THEN PRINT "Puzzle needs angle and power": SYSTEM 2
+        IF NOT ReadInts%(COMMAND$(i + 1) + " " + COMMAND$(i + 2), 2, puzzlePair()) THEN PRINT "Invalid puzzle guess": SYSTEM 2
+        IF puzzlePair(1) < 0 OR puzzlePair(1) > 90 OR puzzlePair(2) < 1 OR puzzlePair(2) > 100 THEN PRINT "Use angle 0..90, power 1..100": SYSTEM 2
+        i = i + 2: mode = "puzzle"
     ELSEIF arg = "--bench" THEN
         mode = "bench"
         IF i < _COMMANDCOUNT AND LEFT$(COMMAND$(i + 1), 1) <> "-" THEN
@@ -185,6 +191,8 @@ SELECT CASE mode
         RunClient joinSpec, 2, 0
     CASE "bot"
         RunClient joinSpec, 1, botTier
+    CASE "puzzle"
+        PuzzleMap CINT(puzzlePair(1)), CINT(puzzlePair(2))
     CASE "bench"
         RunArenaBench benchRounds, benchT1, benchT2
     CASE ELSE
@@ -203,6 +211,7 @@ SUB PrintUsage
     PRINT "  netplay --join  host:port [--ansi|--amber] [--input file|--line-input]"
     PRINT "  netplay --watch host:port [--ansi|--amber] [--input file]"
     PRINT "  netplay --bot   host:port [--tier 1|2|3]"
+    PRINT "  netplay --puzzle angle power [--seed N]"
     PRINT "  netplay --bench [rounds] [--t1 1|2|3] [--t2 1|2|3] [--seed N]"
     PRINT "  netplay --test-policy"
 END SUB
@@ -817,10 +826,58 @@ SUB SendAsciiMap (slot AS INTEGER)
     SendLine slot, "INFO ================================================================"
 END SUB
 
-SUB StartServerRound
-    roundNum = roundNum + 1
+' First throw only. Use the server origin and collision path. Never carve.
+SUB OpeningSkyline
     BuildSkyline
     wind = RandRange%(-MAXWIND, MAXWIND)
+END SUB
+
+SUB PuzzleMap (guessA AS INTEGER, guessP AS INTEGER)
+    DIM a AS INTEGER, p AS INTEGER, i AS INTEGER, x AS INTEGER, y AS INTEGER
+    DIM what AS STRING, cell AS STRING, rowText AS STRING, hit AS INTEGER
+    DIM wins AS LONG, best AS LONG, delta AS LONG, bestA AS INTEGER, bestP AS INTEGER
+    DIM answer AS STRING
+    SeedPrng matchSeed
+    OpeningSkyline
+    PRINT "SEED " + NumS$(matchSeed)
+    FOR i = 1 TO bCount
+        PRINT "SKY " + NumS$(bX(i)) + " " + NumS$(bW(i)) + " " + NumS$(bH(i))
+    NEXT i
+    FOR i = 1 TO 2
+        PRINT "POS " + NumS$(i) + " " + NumS$(pX(i)) + " " + NumS$(pY(i))
+    NEXT i
+    PRINT "WIND " + NumS$(wind)
+    best = 20000
+    FOR a = 0 TO 90
+        rowText = ""
+        FOR p = 1 TO 100
+            SimThrow 1, a, p, x, y, what, hit
+            SELECT CASE hit
+                CASE 2
+                    cell = "D"
+                    IF y < pY(2) OR y > pY(2) + 16 OR ABS(x - pX(2)) > 6 THEN cell = "S"
+                    wins = wins + 1
+                    delta = (a - guessA) * (a - guessA) + (p - guessP) * (p - guessP)
+                    IF delta < best THEN best = delta: bestA = a: bestP = p
+                CASE 1
+                    cell = "X"
+                CASE ELSE
+                    IF what = "SKY" THEN cell = "#" ELSE cell = "."
+            END SELECT
+            IF a = guessA AND p = guessP THEN answer = cell + " AT " + NumS$(x) + " " + NumS$(y)
+            rowText = rowText + cell
+        NEXT p
+        PRINT "ARC " + NumS$(a) + " " + rowText
+    NEXT a
+    PRINT "P1 | D direct  S splash  X self  # building  . off"
+    PRINT "GUESS " + NumS$(guessA) + " " + NumS$(guessP) + " " + answer
+    PRINT "WINS " + NumS$(wins)
+    IF wins > 0 THEN PRINT "NEAREST " + NumS$(bestA) + " " + NumS$(bestP)
+END SUB
+
+SUB StartServerRound
+    roundNum = roundNum + 1
+    OpeningSkyline
     curP = ((roundNum - 1) MOD 2) + 1
     IF roundNum = 1 THEN idleTurns(1) = 0: idleTurns(2) = 0
     aiTurn = 0: cratN = 0

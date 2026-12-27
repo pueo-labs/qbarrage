@@ -197,6 +197,12 @@ Two independent reviews, one of the new game and one of the whole repository. Ea
 
 `proof --enter MYGAME.BAS listing/STARTER.chk` checks each line before appending. The tests feed clean and damaged lines, skip one, pause, resume, and try damaged files and sheets. In the reader trial, offer both editor and console routes and record time per correction.
 
+## Ten opening throws
+
+[One throw puzzles](docs/puzzles.md) use the first throw of a fresh network game. The local map and [answer sheet](docs/puzzle-key.md) cover four wide, two single-win and four split grids. The tests compare the published guesses and misses to real loopback servers. Seven of the first 32 seeds had no winning opener, which is why the cards use selected skylines.
+
+**Next for [#43](https://github.com/pueo-labs/qbarrage/issues/43).** Mix the cards with the ten consecutive comparison seeds before showing the key. Record the first guess, attempts and whether the nearest win helps explain a miss. A large region can still be hard to find. Let those trials decide whether a dedicated puzzle mode would help.
+
 ## Still open
 
 - Compare throw arrival gaps on a real LAN with the [spectator timing probe](docs/protocol.md#timing-a-throw-from-a-spectator) before changing server writes (#34).
