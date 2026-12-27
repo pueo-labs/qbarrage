@@ -2,6 +2,7 @@
 // Automated end-to-end TCP protocol, fragmentation, Telnet IAC, spectator,
 // malformed-input, policy, and bot-match test suite for NETPLAY.BAS.
 
+import { opening } from "./puzzle.mjs";
 import net from "node:net";
 import assert from "node:assert/strict";
 import { timingTrace, watchTiming } from "./turn_gap.mjs";
@@ -881,7 +882,82 @@ async function testTurnGap() {
   });
 }
 
+// Cross-check published cards with untouched starts, then play their answers.
+// Each shot has a separate server so a previous crater cannot affect it.
+async function testPuzzles() {
+  const docs = name => fs.readFileSync(new URL("../docs/" + name, import.meta.url), "utf8");
+  const cards = name => docs(name).split(/\r?\n/).filter(s => /^\| \d+ /.test(s))
+    .map(s => s.slice(2, -2).split(" | "));
+  const questions = cards("puzzles.md"), answers = cards("puzzle-key.md");
+  const roofs = docs("puzzle-roofs.txt").trim().split(/\r?\n/).slice(1);
+  assert.equal(roofs.length, 32);
+  assert.equal(questions.length, 10);
+  assert.equal(answers.length, 10);
+  assert.equal(new Set(questions.map(q => q[1])).size, 10);
+  for (const args of [[], ["0"], ["-1", "50"], ["91", "1"], ["0", "0"], ["90", "101"], ["1a", "2"]]) {
+    assert.throws(() => execFileSync(NETPLAY, ["--puzzle", ...args], { stdio: "ignore" }), { status: 2 });
+  }
+  const grids = new Map();
+  const start = Date.now();
+  for (let seed = 1001; seed <= 1032; seed++) {
+    const grid = opening(NETPLAY, seed);
+    const strip = grid.snapshot.filter(s => s.startsWith("SKY ")).map(s => s.split(" ").slice(2).join("/"));
+    assert.equal(roofs[seed - 1001], seed + "  " + strip.join(" "));
+    grids.set(seed, grid);
+  }
+  const all = [...grids.values()];
+  assert.equal(all.filter(g => g.wins.length).length, 25);
+  assert.equal(Math.max(...all.map(g => g.largest)), 4);
+  assert.deepEqual(all.slice(5, 15).map(g => g.wins.length), [38, 0, 20, 0, 0, 7, 184, 3, 0, 155]);
+  console.log("[ok] 32 fresh opening grids, 291200 throws in " + (Date.now() - start) + " ms");
+
+  async function replay(grid, a, p, expected) {
+    assert.equal(grid.rows[a][p], expected);
+    await withServer(41969, ["--seed", String(grid.seed), "--vs-ai", "1", "--win-score", "1"], async join => {
+      const client = await join("PLAY", { wait: "SEAT 1" });
+      await client.waitFor(s => s === "TURN 1", "first throw");
+      const snapshot = client.all.filter(s => /^(SEED|SKY|POS|WIND) /.test(s));
+      assert.deepEqual(snapshot, grid.snapshot);
+      client.sendRaw("FIRE " + a + " " + p + "\n");
+      const impact = await client.waitFor(s => s.startsWith("IMPACT "), "puzzle impact");
+      const [, x, y, what] = impact.match(/^IMPACT (-?\d+) (-?\d+) (.+)$/);
+      const [, , px, py] = snapshot.find(s => s.startsWith("POS 2 ")).split(" ").map(Number);
+      const direct = Math.abs(x - px) <= 6 && +y >= py && +y <= py + 16;
+      const labels = { "PLAYER 1": "X", "PLAYER 2": direct ? "D" : "S", OFF: ".", SKY: "#" };
+      assert.equal(labels[what], expected, [grid.seed, a, p, impact].join(" "));
+      if (expected === "S") assert.equal((x - px) ** 2 + (y - py - 8) ** 2, grid.seed === 1005 ? 202 : 225);
+      if ("DSX".includes(expected)) {
+        const score = await client.waitFor(s => s.startsWith("SCORE ") && s !== "SCORE 0 0", "puzzle score");
+        assert.equal(score, expected === "X" ? "SCORE 0 1" : "SCORE 1 0");
+      }
+    });
+  }
+
+  for (const [i, q] of questions.entries()) {
+    const [id, seed, count, regions, square, good, hit, bad, miss] = answers[i];
+    const grid = grids.get(Number(seed));
+    const [, left, right, wind] = grid.snapshot.slice(-4);
+    const pos = s => s.split(" ").slice(2).join(",");
+    assert.deepEqual(q, [String(i + 1), seed, wind.slice(5), pos(left), pos(right)]);
+    assert.deepEqual([id, count, regions, square, good], [q[0], String(grid.wins.length),
+      grid.sizes.join("+"), String(grid.largest), grid.nearest.join(" ")]);
+    const [a, p] = grid.nearest, [b, k] = bad.split(" ").map(Number);
+    assert.equal(Math.abs(a - b) + Math.abs(p - k), 1);
+    assert.ok("DS".includes(hit) && "#.".includes(miss));
+    await replay(grid, a, p, hit);
+    await replay(grid, b, k, miss);
+  }
+  for (let a = 11; a <= 13; a++) for (let p = 97; p <= 99; p++) {
+    assert.ok("DS".includes(grids.get(1001).rows[a][p]));
+  }
+  await replay(grids.get(1001), 12, 98, "D");
+  await replay(grids.get(1001), 13, 92, "S");
+  await replay(grids.get(1005), 90, 1, "X");
+  console.log("[ok] ten answers, neighboring misses, wide center, edge splash and self-hit on fresh servers");
+}
+
 async function main() {
+  await testPuzzles();
   // Each suite owns its port and server process, so they run side by side.
   const results = await Promise.allSettled([
     testPolicy(),
