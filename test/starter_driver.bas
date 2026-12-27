@@ -1,6 +1,6 @@
 ' test/starter_driver.bas - drives the real STARTER.BAS routines without a
 ' window. test/make_game_test.mjs joins this file and the listing. It also
-' joins it with the last add-on in steps/, filling in the two @ lines.
+' joins it with each add-on in steps/, filling in the two @ lines.
 DIM fails, canvas AS LONG, city, n, a, p, hits(1 TO 2), x, want, got
 canvas = _NEWIMAGE(640, 400, 32)
 _DEST canvas: _SOURCE canvas

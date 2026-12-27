@@ -34,7 +34,16 @@ join("STARTER.BAS", ...starter, "test_starter.bas", hurry);
 join("STARTER.BAS", ...starter, "test_fractional.bas", (t) =>
   cut(hurry(t), "POINT(INT(x), INT(y))").join("POINT(x, y)")
 );
-// The last add-on contains all of them
+// Each intermediate listing has to play on its own in both engines.
+for (let i = 1; i <= 4; i++) {
+  const next = i === 1 ? "" : "cityNo = cityNo + 1\n";
+  join(`steps/STEP${i}.BAS`, ...starter, `test_step${i}.bas`, hurry, (t) =>
+    cut(cut(t, "' @next city\n").join(next), "' @more tests\n").join(read("test/lamp_driver.bas"))
+      .replace("STARTER TESTS PASS (real STARTER.BAS:", `STEP${i} TESTS PASS (real STEP${i}.BAS:`)
+      .replace("own goal)", "own goal, lit wall)")
+  );
+}
+// The final add-on also exercises seeded cities and the rival in QB64-PE.
 join("steps/STEP4.BAS", ...starter, "test_steps.bas", hurry, (t) =>
   cut(cut(t, "' @next city\n").join("cityNo = cityNo + 1\n"), "' @more tests\n").join(read("test/steps_driver.bas"))
     .replace("STARTER TESTS PASS (real STARTER.BAS:", "STEPS TESTS PASS (real STEP4.BAS:")

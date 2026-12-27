@@ -35,6 +35,8 @@ which grows linearly in time. Semi-implicit Euler (velocity first) has error +a 
 
 ### 1.3 Collision: what the pixel walk guarantees
 
+**Type-in listings.** The starter samples `POINT(INT(x), INT(y))` at 240 steps per simulated second. Only the wall and player colors stop a flight. Each add-on also stops at the lit-window color. A blended edge left by the browser after erasing a disc is passable. The full game below uses a separate solid-pixel table.
+
 Call the unit square centered on integer pixel (i, j) a cell. Each tick the game rounds the exact position to a cell and walks from the previous cell to the new one, testing each cell against the skyline bitmap and both players' boxes. The walk follows the chord between the two cell **centers**, one step in x or one step in y at a time (4-connected). When the chord passes exactly through a corner the walk takes the y step first.
 
 The guarantee is about walls, not about every cell the true arc touches:

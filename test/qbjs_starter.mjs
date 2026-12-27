@@ -87,11 +87,14 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qbarrage-qbjs-"));
 try {
   console.log("QBJS", revision);
   fetchEngine(dir);
-  for (const bad of [false, true]) {
-    const base = bad ? "build/test_fractional" : "build/test_starter";
+  for (const test of ["starter", "fractional", "step1", "step2", "step3", "step4"]) {
+    const bad = test === "fractional";
+    const base = "build/test_" + test;
     const native = execFileSync(path.resolve(base), { encoding: "utf8", timeout: 30000 }).trim();
     console.log(base, "QB64-PE", native);
-    assert.match(native, /^STARTER TESTS PASS \(real STARTER\.BAS: 5 landings, 24 rounds won, own goal\)$/);
+    const name = bad ? "STARTER" : test.toUpperCase();
+    const extra = test.startsWith("step") ? ", lit wall" : "";
+    assert.equal(native, `${name} TESTS PASS (real ${name}.BAS: 5 landings, 24 rounds won, own goal${extra})`);
     const source = fs.readFileSync(base + ".bas", "utf8").replaceAll("\r\n", "\n");
     const lines = runBrowser(dir, browserDriver(source, bad));
     console.log(base, "QBJS", lines);
