@@ -50,7 +50,29 @@ Tried on Dec 21, 2026 with [QBJS](https://github.com/boxgaming/qbjs) commit `68a
 
 - The first version compiled and drew correctly but played wrongly. QBJS `POINT` finds no color at a fractional position, so floppies flew through buildings; QB64-PE rounds the position. `_LIMIT 240` ran about four times too slowly, because the browser loop reached only about 60 passes a second.
 - `STARTER.BAS` now reads `POINT(INT(x), INT(y))` and waits once every four steps. The same text then hit buildings, left craters and flew at the right speed in both.
-- Not checked in the browser: sound, a whole match, phones and other browsers. CI tests the starter with QB64-PE only.
+- Sound, a whole match, phones and other browsers remain unchecked.
 - `QBARRAGE.BAS` is not a candidate: the [keyword list](https://raw.githubusercontent.com/wiki/boxgaming/qbjs/Supported-Keywords.md) lacks `_SNDRAW`, `_BLEND` and `_INTEGER64`.
 
-Decision: tell readers they can paste the starter into QBJS. Do not bundle QBJS or host a copy.
+Use QBJS for the starter. Use QB64-PE for the add-ons and magazine experiments.
+
+### The two-engine check
+
+The [Linux CI job](https://github.com/pueo-labs/qbarrage/actions/workflows/ci.yml) runs [the browser check](../test/qbjs_starter.mjs) after the native build. Both engines must print the same PASS line for five crater positions, wins for both players across twelve cities and a zero-power own goal. Each engine builds its own cities. The driver also runs with the old `POINT(x, y)` restored in a generated copy. QB64-PE must still pass. QBJS must miss all five craters. The reported landing of 13 means the search returned -1 and the driver added the radius of 14.
+
+The shared driver replaces interactive play and removes waits. The browser variant sends BASIC output to the page, drops the screenshot option, coerces QBJS's unassigned numeric return (`null`) to zero for the miss check and recognizes crater pixels within one red level of the night color. This accounts for canvas smoothing. The 2.5 pixel landing tolerance stays the same. This checks the routines, leaving input and timing to manual play.
+
+To repeat on Linux, run `bash build.sh` and then `node test/qbjs_starter.mjs` with Chrome and curl installed. Set `CHROME` if the executable has another name. The script fetches four JavaScript files from [QBJS 8930229](https://github.com/boxgaming/qbjs/commit/89302297f98e492c32c35c1b9a970790483fb274), checks their SHA-256 digests and discards the temporary files and browser profile. Nothing is bundled or hosted. Review upstream changes and rerun both controls when updating the revision and hashes. The live site may differ.
+
+### Browser probes on Dec 26, 2026
+
+These additional driver probes used the same pin in headless Chrome on Windows. Only the starter and its negative control run in browser CI.
+
+| Listing or magazine edit | Observed result |
+| --- | --- |
+| `STARTER.BAS` | All three checks passed. |
+| `STEP1.BAS`, `STEP2.BAS`, `STEP3.BAS`, `STEP4.BAS` | Each passed landings and own goal. Neither side won any of the twelve cities in any add-on. Investigate the first changed collision rule and canvas colors before promising browser play. |
+| Gravity 80 | At power 70 all five predicted landings are off screen. With power 45 the 60 degree crater missed the tolerance by 0.06 pixels. |
+| Gust 0 | The dropped floppy missed its own roof. |
+| Blast 40 | All three checks passed with the crater measurement using the new radius. |
+| Amber ink | The 40 degree crater measured 418 against 415.36 predicted, just outside tolerance. |
+| Keep the last thrower after a win | Testing the edited line after each flat-city miss kept player one on all five misses. QBJS's unassigned return fails the edit's `loser = 0` test. |
