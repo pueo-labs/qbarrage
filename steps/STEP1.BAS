@@ -87,7 +87,7 @@ FUNCTION Throw (who, angle, power)
         IF x < 0 OR x > 639 OR y > 399 THEN EXIT FUNCTION
         IF y > 34 THEN
             c = POINT(INT(x), INT(y))
-            IF c <> night AND c <> trail THEN EXIT DO
+            IF c = wall OR c = ink OR c = lamp THEN EXIT DO
             PSET (x, y), trail
         END IF
         IF n MOD 4 = 0 THEN _LIMIT 60

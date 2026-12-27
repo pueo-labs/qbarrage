@@ -5,8 +5,8 @@ export const STEPS = [
   {
     file: "STEP1.BAS", title: "Lights on",
     intro: "Give every tower lit windows. A floppy knows what it hit only by the color under it, so the one line that asks about colors has to change too.",
-    idea: "The picture is the map. Whatever is not night sky or trail is solid.",
-    tries: ["Put the old color check back and throw at a window. What happens, and why?", "Draw a moon with <code>Disc</code> at the end of <code>BuildCity</code>. Can you hit it?"],
+    idea: "The picture is the map. Only walls, players and lit windows are solid. A faint edge left by drawing a crater in a browser cannot stop a throw.",
+    tries: ["Put the old color check back and throw at a window. What happens, and why?", "Draw a moon with <code>Disc</code> at the end of <code>BuildCity</code>. Which colors make it solid?"],
   },
   {
     file: "STEP2.BAS", title: "City numbers",

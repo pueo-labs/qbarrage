@@ -59,6 +59,10 @@ compile_all \
     "build/test_game.bas build/test_game" \
     "build/test_starter.bas build/test_starter" \
     "build/test_fractional.bas build/test_fractional" \
+    "build/test_step1.bas build/test_step1" \
+    "build/test_step2.bas build/test_step2" \
+    "build/test_step3.bas build/test_step3" \
+    "build/test_step4.bas build/test_step4" \
     "build/test_steps.bas build/test_steps" \
     "build/test_nocarrier.bas build/test_nocarrier"
 
@@ -91,6 +95,10 @@ echo "=== Wave 3: Physics and AI tests ==="
 "$ROOT_DIR/build/test_collision"
 "$ROOT_DIR/build/test_game"
 "$ROOT_DIR/build/test_starter"
+"$ROOT_DIR/build/test_step1"
+"$ROOT_DIR/build/test_step2"
+"$ROOT_DIR/build/test_step3"
+"$ROOT_DIR/build/test_step4"
 "$ROOT_DIR/build/test_steps"
 
 # Runs in build/ because it writes and damages a save file of its own

@@ -143,7 +143,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 ## Wave 17: the starter in a browser (done)
 
-- After two portability fixes, the same `STARTER.BAS` text plays in QB64-PE and in QBJS; what was and was not checked is in [docs/research.md](docs/research.md). Linux CI compares the starter driver in both engines and checks the old fractional collision bug. Next, investigate why the browser driver cannot win rounds in the add-ons before recommending them there.
+- After two portability fixes, the same `STARTER.BAS` text plays in QB64-PE and in QBJS; what was and was not checked is in [docs/research.md](docs/research.md). Linux CI compares the starter and all four add-ons in both engines, including throws through a crater into a lit wall. Next, check interactive aiming and the computer opponent in the browser before recommending complete matches there.
 
 ## Wave 18: fixes from an independent review of the offline side (done)
 
@@ -171,7 +171,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 - Four add-ons for the starter in `steps/`, one printed page each, with one idea and two questions per page. The typesetter compares the real files, prints only what changes, and stops if the printed changes do not produce the next file exactly.
 - The big listing opens with a map of its parts and a table that points from each routine of the small game to its full-size version.
 
-**Exit:** every add-on compiles on every OS. The last one, which contains all four, passes the starter's tests and its own: the same city everywhere, solid windows, and a computer that finds the roof within 20 throws in at least 160 of 200 cities. Whether the pages read well to a newcomer is part of [issue 4](https://github.com/pueo-labs/qbarrage/issues/4).
+**Exit:** every add-on compiles on every OS. Each passes the starter driver and a lit-wall test in both engines. The last one also passes the native checks for the same city everywhere, solid windows, and a computer that finds the roof within 20 throws in at least 160 of 200 cities. Whether the pages read well to a newcomer is part of [issue 4](https://github.com/pueo-labs/qbarrage/issues/4).
 
 **Also fixed:** the proofreader inside the magazine page had never worked, because a script error stopped it from loading. The build now runs that script on every program.
 
