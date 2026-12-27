@@ -30,6 +30,10 @@ join("QBARRAGE.BAS", "\nInitDefaults\nLoadSettings\n", "\n' === PART 1:", "test/
 const hurry = (t) => cut(cut(t, "        IF n MOD 4 = 0 THEN _LIMIT 60\n").join(""), "    _DELAY .15\n").join("");
 const starter = [`\nSCREEN _NEWIMAGE`, "\nSUB SetColors\n", "test/starter_driver.bas"];
 join("STARTER.BAS", ...starter, "test_starter.bas", hurry);
+// Browser regression control. The original fractional lookup passes QB64-PE.
+join("STARTER.BAS", ...starter, "test_fractional.bas", (t) =>
+  cut(hurry(t), "POINT(INT(x), INT(y))").join("POINT(x, y)")
+);
 // The last add-on contains all of them
 join("steps/STEP4.BAS", ...starter, "test_steps.bas", hurry, (t) =>
   cut(cut(t, "' @next city\n").join("cityNo = cityNo + 1\n"), "' @more tests\n").join(read("test/steps_driver.bas"))

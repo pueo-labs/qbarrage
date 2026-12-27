@@ -58,6 +58,7 @@ compile_all \
     "test/test_collision.bas build/test_collision" \
     "build/test_game.bas build/test_game" \
     "build/test_starter.bas build/test_starter" \
+    "build/test_fractional.bas build/test_fractional" \
     "build/test_steps.bas build/test_steps" \
     "build/test_nocarrier.bas build/test_nocarrier"
 

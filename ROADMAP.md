@@ -143,7 +143,7 @@ Built in verifiable waves, in order, each with runnable exit criteria. All waves
 
 ## Wave 17: the starter in a browser (done)
 
-- After two portability fixes, the same `STARTER.BAS` text plays in QB64-PE and in QBJS; what was and was not checked is in [docs/research.md](docs/research.md). Nothing is bundled or hosted.
+- After two portability fixes, the same `STARTER.BAS` text plays in QB64-PE and in QBJS; what was and was not checked is in [docs/research.md](docs/research.md). Linux CI compares the starter driver in both engines and checks the old fractional collision bug. Next, investigate why the browser driver cannot win rounds in the add-ons before recommending them there.
 
 ## Wave 18: fixes from an independent review of the offline side (done)
 

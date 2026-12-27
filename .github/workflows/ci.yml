@@ -52,6 +52,9 @@ jobs:
       - name: Run full build, audit, proof, physics, AI, typeset, and TCP suites
         run: bash ./build.sh
 
+      - name: Compare starter and fractional POINT control in QB64-PE and QBJS
+        run: node test/qbjs_starter.mjs
+
       - name: Qualify the protected remote route in throwaway containers
         run: node test/protected/run.mjs build/netplay
 
