@@ -211,11 +211,17 @@ async function testProtocolAndFuzz() {
     c1.sendRaw(iacPlusHelp);
     await c1.waitFor((l) => l.startsWith("INFO COMMANDS:"), "Telnet IAC+SB stripped -> HELP");
 
-    // Live ASCII MAP and STATUS commands
+    // Live ASCII MAP, STATUS and RULES commands
     c1.sendRaw("MAP\n");
     await c1.waitFor((l) => l.includes("QBARRAGE SKYLINE"), "MAP header");
     c1.sendRaw("STATUS\n");
     await c1.waitFor((l) => l.startsWith("INFO STATUS ROUND=1 TURN=P1 "), "STATUS info");
+    // Unasked RULE lines are never sent (keeps old strict clients working)
+    check(!c2.all.some((l) => l.startsWith("RULE ")), "c2 saw no unasked RULE lines");
+    check(!spec.all.some((l) => l.startsWith("RULE ")), "spec saw no unasked RULE lines");
+    c1.sendRaw("RULES\n");
+    await c1.waitFor((l) => l === "RULE end", "c1 RULES end");
+    check(!c2.all.some((l) => l.startsWith("RULE ")), "RULES reply goes only to requester");
 
     // Chat and NAME
     c1.sendRaw("NAME Alice\n");
@@ -665,6 +671,14 @@ async function testAgentRetries() {
       const parts = buf.split("\n");
       buf = parts.pop();
       for (const l of parts) {
+        if (l === "RULES") {
+          s.write(
+            "RULE grid 640 400\nRULE launch 8 14\nRULE box 6 0 16\nRULE splash 16 0 8\n" +
+            "RULE physics 200 357.7708763999664 60\nRULE flight 15\nRULE crater 12\n" +
+            "RULE wind 60\nRULE winscore 3\nRULE turntimeout 60\nRULE end\n"
+          );
+          continue;
+        }
         if (!l.startsWith("FIRE")) continue;
         got.push(l);
         const [, a, p] = l.split(" ");
@@ -956,12 +970,209 @@ async function testPuzzles() {
   console.log("[ok] ten answers, neighboring misses, wide center, edge splash and self-hit on fresh servers");
 }
 
+// Constants-free throw simulator built solely from a server's RULES reply
+// and the closed-form ballistics + 4-connected DDA walk in docs/math.md.
+function parseRulesLines(lines) {
+  const r = {};
+  for (const line of lines) {
+    const parts = line.split(" ");
+    if (parts[0] !== "RULE") continue;
+    const key = parts[1];
+    const nums = parts.slice(2).map(Number);
+    if (key === "grid") { r.w = nums[0]; r.h = nums[1]; }
+    else if (key === "launch") { r.launchDx = nums[0]; r.launchDy = nums[1]; }
+    else if (key === "box") { r.boxHalfW = nums[0]; r.boxYMin = nums[1]; r.boxYMax = nums[2]; }
+    else if (key === "splash") { r.splashR = nums[0]; r.splashDx = nums[1]; r.splashDy = nums[2]; }
+    else if (key === "physics") { r.grav = nums[0]; r.vmax = nums[1]; r.ticks = nums[2]; r.dt = 1 / nums[2]; }
+    else if (key === "flight") { r.flightMax = nums[0]; }
+    else if (key === "crater") { r.craterR = nums[0]; }
+    else if (key === "wind") { r.maxWind = nums[0]; }
+    else if (key === "winscore") { r.winScore = nums[0]; }
+    else if (key === "turntimeout") { r.turnTimeout = nums[0]; }
+  }
+  return r;
+}
+
+function simThrowFromRules(rules, sky, pos, wind, seat, ang, pwr) {
+  const s = seat === 1 ? 1 : -1;
+  const x0 = pos[seat].x + s * rules.launchDx;
+  const y0 = pos[seat].y + rules.launchDy;
+  const v = (rules.vmax * pwr) / 100;
+  const rad = (ang * Math.PI) / 180;
+  let cx = Math.floor(x0 + 0.5);
+  let cy = Math.floor(y0 + 0.5);
+  const splashR2 = rules.splashR * rules.splashR;
+  let t = 0;
+  while (t < rules.flightMax) {
+    t += rules.dt;
+    const nx = x0 + s * v * Math.cos(rad) * t + 0.5 * wind * t * t;
+    const ny = y0 + v * Math.sin(rad) * t - 0.5 * rules.grav * t * t;
+    const tx = Math.floor(nx + 0.5);
+    const ty = Math.floor(ny + 0.5);
+    const dx = Math.abs(tx - cx);
+    const dy = Math.abs(ty - cy);
+    const sx = tx > cx ? 1 : -1;
+    const sy = ty > cy ? 1 : -1;
+    const tDX = dx === 0 ? 1e9 : 1 / dx;
+    const tDY = dy === 0 ? 1e9 : 1 / dy;
+    let tMaxX = tDX * 0.5;
+    let tMaxY = tDY * 0.5;
+    while (cx !== tx || cy !== ty) {
+      if (tMaxX < tMaxY) {
+        cx += sx;
+        tMaxX += tDX;
+      } else {
+        cy += sy;
+        tMaxY += tDY;
+      }
+      if (cx < 0 || cx >= rules.w || cy < 0) return `IMPACT ${cx} ${cy} OFF`;
+      if (cy < rules.h) {
+        for (let q = 1; q <= 2; q++) {
+          if (
+            cx >= pos[q].x - rules.boxHalfW && cx <= pos[q].x + rules.boxHalfW &&
+            cy >= pos[q].y + rules.boxYMin && cy <= pos[q].y + rules.boxYMax
+          ) {
+            return `IMPACT ${cx} ${cy} PLAYER ${q}`;
+          }
+        }
+        if (sky[cy * rules.w + cx] > 0) {
+          for (let q = 1; q <= 2; q++) {
+            const ddx = pos[q].x + rules.splashDx - cx;
+            const ddy = pos[q].y + rules.splashDy - cy;
+            if (ddx * ddx + ddy * ddy <= splashR2) return `IMPACT ${cx} ${cy} PLAYER ${q}`;
+          }
+          return `IMPACT ${cx} ${cy} SKY`;
+        }
+      }
+    }
+  }
+  return `IMPACT ${Math.floor(x0 + 0.5)} ${Math.floor(y0 + 0.5)} OFF`;
+}
+
+function replaySpectatorStream(rules, lines) {
+  const sky = new Uint8Array(rules.w * rules.h);
+  const pos = { 1: { x: 0, y: 0 }, 2: { x: 0, y: 0 } };
+  let wind = 0;
+  let lastShot = null;
+  let total = 0;
+  let matched = 0;
+  const mismatches = [];
+  for (const line of lines) {
+    const parts = line.split(" ");
+    const cmd = parts[0];
+    if (cmd === "SEED") {
+      sky.fill(0);
+    } else if (cmd === "SKY") {
+      const [bx, bw, bh] = parts.slice(1).map(Number);
+      for (let x = bx; x < bx + bw; x++) {
+        for (let y = 0; y < bh; y++) sky[y * rules.w + x] = 1;
+      }
+    } else if (cmd === "POS") {
+      pos[Number(parts[1])] = { x: Number(parts[2]), y: Number(parts[3]) };
+    } else if (cmd === "WIND") {
+      wind = Number(parts[1]);
+    } else if (cmd === "SHOT") {
+      lastShot = { seat: Number(parts[1]), ang: Number(parts[2]), pwr: Number(parts[3]) };
+    } else if (cmd === "IMPACT") {
+      check(lastShot !== null, `IMPACT without SHOT: ${line}`);
+      const predicted = simThrowFromRules(rules, sky, pos, wind, lastShot.seat, lastShot.ang, lastShot.pwr);
+      total++;
+      if (predicted === line) matched++;
+      else mismatches.push({ shot: lastShot, expected: line, predicted });
+      lastShot = null;
+    } else if (cmd === "CRATER") {
+      const [xc, yc, r] = parts.slice(1).map(Number);
+      const r2 = r * r;
+      for (let y = Math.max(0, yc - r); y <= Math.min(rules.h - 1, yc + r); y++) {
+        const dy = y - yc;
+        for (let x = Math.max(0, xc - r); x <= Math.min(rules.w - 1, xc + r); x++) {
+          const dx = x - xc;
+          if (dx * dx + dy * dy <= r2) sky[y * rules.w + x] = 0;
+        }
+      }
+    }
+  }
+  return { total, matched, mismatches };
+}
+
+async function testRulesAndReplay() {
+  const port = 41975;
+  // 1. RULES reflects live CLI settings, does not claim a seat, and never sends RULE unasked.
+  await withServer(port, ["--seed", "3001", "--win-score", "2", "--turn-timeout", "45", "--seat-wait", "30"], async (join) => {
+    const c = await join("");
+    await c.waitFor((l) => l === "HELLO qbarrage 1", "rules HELLO");
+    await sleep(60);
+    check(!c.all.some((l) => l.startsWith("RULE ")), "no RULE sent before requested");
+    c.sendRaw("RULES\n");
+    await c.waitFor((l) => l === "RULE end", "RULE end");
+    check(!c.all.some((l) => l.startsWith("SEAT ")), "RULES does not claim a seat");
+    check(c.all.every((l) => l.length <= 120), "all RULE lines fit within 120 bytes");
+    const r = parseRulesLines(c.all);
+    assert.equal(r.winScore, 2);
+    assert.equal(r.turnTimeout, 45);
+    c.sendRaw("HELP\n");
+    const help = await c.waitFor((l) => l.startsWith("INFO COMMANDS:"), "HELP lists RULES");
+    check(help.includes("RULES") && help.length <= 120, `HELP check failed: ${help}`);
+  });
+
+  // 2. Spectator captures across seeded matches: 100% IMPACT match from RULES alone,
+  // and negative control with launchDy + 1 must fail.
+  const seeds = [3001, 3002, 3003, 3004, 3005, 3006, 3007, 3008, 3009, 3010];
+  let rules = null;
+  const captures = [];
+  for (const seed of seeds) {
+    await withServer(port, ["--seed", String(seed), "--vs-ai", "3"], async (join, srv) => {
+      const spec = await join("");
+      await spec.waitFor((l) => l === "HELLO qbarrage 1", `seed ${seed} spec HELLO`);
+      spec.sendRaw("RULES\n");
+      await spec.waitFor((l) => l === "RULE end", `seed ${seed} RULE end`);
+      const parsed = parseRulesLines(spec.all);
+      if (!rules) rules = parsed;
+      else assert.deepEqual(parsed, rules, `RULES stayed consistent on seed ${seed}`);
+      spec.sendRaw("WATCH\n");
+      await spec.waitFor((l) => l === "SPEC", `seed ${seed} SPEC`);
+      await playReference(port);
+      await spec.waitFor((l) => l === "BYE match complete", `seed ${seed} spec BYE`, 10000);
+      captures.push({ seed, lines: [...spec.all] });
+      for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+      check(srv.proc.exitCode === 0, `seed ${seed} server exited cleanly`);
+    });
+  }
+
+  let total = 0;
+  let exactMatched = 0;
+  let shiftedMatched = 0;
+  const shiftedRules = { ...rules, launchDy: rules.launchDy + 1 };
+  for (const cap of captures) {
+    const exact = replaySpectatorStream(rules, cap.lines);
+    check(
+      exact.matched === exact.total,
+      `seed ${cap.seed} exact RULES mismatch: ${JSON.stringify(exact.mismatches.slice(0, 3))}`
+    );
+    const shifted = replaySpectatorStream(shiftedRules, cap.lines);
+    total += exact.total;
+    exactMatched += exact.matched;
+    shiftedMatched += shifted.matched;
+  }
+  check(total >= 50, `expected at least 50 throws replayed, got ${total}`);
+  check(exactMatched === total, `expected 100% IMPACT match, got ${exactMatched}/${total}`);
+  check(
+    shiftedMatched < total,
+    `negative control (launchDy + 1) unexpectedly matched all ${total} throws`
+  );
+  console.log(
+    `[ok] RULES replay: ${exactMatched}/${total} IMPACT lines matched from RULES alone; ` +
+    `negative control (launchDy+1): ${shiftedMatched}/${total}`
+  );
+}
+
 async function main() {
   await testPuzzles();
   // Each suite owns its port and server process, so they run side by side.
   const results = await Promise.allSettled([
     testPolicy(),
     testTurnGap(),
+    testRulesAndReplay(),
     testArenaBench(),
     testLoopbackPolicyLive(),
     testProtocolAndFuzz(),

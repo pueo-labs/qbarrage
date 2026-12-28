@@ -12,8 +12,13 @@ OPTION _EXPLICIT
 
 CONST SCRW = 640, SCRH = 400
 CONST GRAV = 200.0#, VMAX = 357.7708763999664#
-CONST DT = 1.0# / 60.0#, PI = 3.141592653589793#
-CONST MAXWIND = 60, CRATER_R = 12, MAXLINE = 120
+CONST TICKS_PER_SEC = 60, DT = 1.0# / TICKS_PER_SEC, PI = 3.141592653589793#
+CONST LAUNCH_DX = 8, LAUNCH_DY = 14
+CONST BOX_HALF_W = 6, BOX_Y_MIN = 0, BOX_Y_MAX = 16
+CONST SPLASH_DX = 0, SPLASH_DY = 8
+CONST FLIGHT_MAX = 15.0#
+CONST MAXWIND = 60, CRATER_R = 12, SPLASH_R = CRATER_R + 4, MAXLINE = 120
+CONST DEFAULT_WINSCORE = 3, DEFAULT_TURNTIMEOUT = 60.0#
 CONST MAXSLOTS = 8
 CONST FLOODLINES = 300, MAXFORFEIT = 3
 CONST MAXPART = 24, PARTTIME = 0.25#
@@ -95,7 +100,7 @@ DIM mode AS STRING, portNum AS LONG, joinSpec AS STRING
 DIM policy AS INTEGER, botTier AS INTEGER, benchRounds AS INTEGER
 DIM benchT1 AS INTEGER, benchT2 AS INTEGER
 mode = "help": portNum = 4000: policy = POL_LOOPBACK
-winScore = 3: turnTimeout = 60.0#: vsAiTier = 0: botTier = 2
+winScore = DEFAULT_WINSCORE: turnTimeout = DEFAULT_TURNTIMEOUT: vsAiTier = 0: botTier = 2
 keepAlive = 0: logPath = "": ansiMode = 0: seatWait = 3.0#: lobbyWait = 900.0#
 inMode = IN_KEYS: inPath = ""
 benchRounds = 10: benchT1 = 2: benchT2 = 3
@@ -513,12 +518,12 @@ SUB SimThrow (p AS INTEGER, ang AS INTEGER, pwr AS INTEGER, impX AS INTEGER, imp
     DIM tMaxX AS DOUBLE, tMaxY AS DOUBLE, tDX AS DOUBLE, tDY AS DOUBLE
     DIM q AS INTEGER
     IF p = 1 THEN s = 1.0# ELSE s = -1.0#
-    x0 = pX(p) + s * 8.0#: y0 = pY(p) + 14.0#
+    x0 = pX(p) + s * LAUNCH_DX: y0 = pY(p) + LAUNCH_DY
     v = VMAX * pwr / 100.0#: rad = ang * PI / 180.0#
     cx = INT(x0 + 0.5#): cy = INT(y0 + 0.5#)
     hitPlayer = 0: whatOut = "OFF": impX = cx: impY = cy
     t = 0.0#
-    DO WHILE t < 15.0#
+    DO WHILE t < FLIGHT_MAX
         t = t + DT
         nx = x0 + s * v * COS(rad) * t + 0.5# * wind * t * t
         ny = y0 + v * SIN(rad) * t - 0.5# * GRAV * t * t
@@ -540,7 +545,7 @@ SUB SimThrow (p AS INTEGER, ang AS INTEGER, pwr AS INTEGER, impX AS INTEGER, imp
             END IF
             IF cy < SCRH THEN
                 FOR q = 1 TO 2
-                    IF cx >= pX(q) - 6 AND cx <= pX(q) + 6 AND cy >= pY(q) AND cy <= pY(q) + 16 THEN
+                    IF cx >= pX(q) - BOX_HALF_W AND cx <= pX(q) + BOX_HALF_W AND cy >= pY(q) + BOX_Y_MIN AND cy <= pY(q) + BOX_Y_MAX THEN
                         impX = cx: impY = cy
                         hitPlayer = q: whatOut = "PLAYER " + _TRIM$(STR$(q))
                         EXIT SUB
@@ -549,7 +554,7 @@ SUB SimThrow (p AS INTEGER, ang AS INTEGER, pwr AS INTEGER, impX AS INTEGER, imp
                 IF sky(cx, cy) > 0 THEN
                     impX = cx: impY = cy
                     FOR q = 1 TO 2
-                        IF CLNG(pX(q) - cx) * (pX(q) - cx) + CLNG(pY(q) + 8 - cy) * (pY(q) + 8 - cy) <= CLNG(CRATER_R + 4) * (CRATER_R + 4) THEN
+                        IF CLNG(pX(q) + SPLASH_DX - cx) * (pX(q) + SPLASH_DX - cx) + CLNG(pY(q) + SPLASH_DY - cy) * (pY(q) + SPLASH_DY - cy) <= CLNG(SPLASH_R) * SPLASH_R THEN
                             hitPlayer = q: whatOut = "PLAYER " + _TRIM$(STR$(q))
                             EXIT SUB
                         END IF
@@ -600,8 +605,8 @@ SUB ComputeAiForSeat (seat AS INTEGER, tier AS INTEGER, turnNo AS INTEGER, outA 
     opp = 3 - seat
     IF seat = 1 THEN s = 1.0# ELSE s = -1.0#
     DIM x0 AS DOUBLE, y0 AS DOUBLE, xt AS DOUBLE, yt AS DOUBLE
-    x0 = pX(seat) + s * 8.0#: y0 = pY(seat) + 14.0#
-    xt = pX(opp): yt = pY(opp) + 8.0#
+    x0 = pX(seat) + s * LAUNCH_DX: y0 = pY(seat) + LAUNCH_DY
+    xt = pX(opp) + SPLASH_DX: yt = pY(opp) + SPLASH_DY
 
     DIM optA AS DOUBLE, bestA AS DOUBLE, bestP AS DOUBLE
     DIM tryA AS DOUBLE, tryP AS DOUBLE, aOff AS INTEGER, found AS INTEGER
@@ -802,6 +807,21 @@ SUB SendSkyState (slot AS INTEGER)
     SendLine slot, "TURN " + NumS$(curP)
 END SUB
 
+SUB SendRules (slot AS INTEGER)
+    ' Printed directly from the constants and active match settings SimThrow reads.
+    SendLine slot, "RULE grid " + NumS$(SCRW) + " " + NumS$(SCRH)
+    SendLine slot, "RULE launch " + NumS$(LAUNCH_DX) + " " + NumS$(LAUNCH_DY)
+    SendLine slot, "RULE box " + NumS$(BOX_HALF_W) + " " + NumS$(BOX_Y_MIN) + " " + NumS$(BOX_Y_MAX)
+    SendLine slot, "RULE splash " + NumS$(SPLASH_R) + " " + NumS$(SPLASH_DX) + " " + NumS$(SPLASH_DY)
+    SendLine slot, "RULE physics " + _TRIM$(STR$(GRAV)) + " " + _TRIM$(STR$(VMAX)) + " " + NumS$(TICKS_PER_SEC)
+    SendLine slot, "RULE flight " + _TRIM$(STR$(FLIGHT_MAX))
+    SendLine slot, "RULE crater " + NumS$(CRATER_R)
+    SendLine slot, "RULE wind " + NumS$(MAXWIND)
+    SendLine slot, "RULE winscore " + NumS$(winScore)
+    SendLine slot, "RULE turntimeout " + _TRIM$(STR$(turnTimeout))
+    SendLine slot, "RULE end"
+END SUB
+
 SUB SendAsciiMap (slot AS INTEGER)
     DIM row AS INTEGER, col AS INTEGER, wx AS INTEGER, wy AS INTEGER
     DIM lineS AS STRING, ch AS STRING
@@ -855,7 +875,7 @@ SUB PuzzleMap (guessA AS INTEGER, guessP AS INTEGER)
             SELECT CASE hit
                 CASE 2
                     cell = "D"
-                    IF y < pY(2) OR y > pY(2) + 16 OR ABS(x - pX(2)) > 6 THEN cell = "S"
+                    IF y < pY(2) + BOX_Y_MIN OR y > pY(2) + BOX_Y_MAX OR ABS(x - pX(2)) > BOX_HALF_W THEN cell = "S"
                     wins = wins + 1
                     delta = (a - guessA) * (a - guessA) + (p - guessP) * (p - guessP)
                     IF delta < best THEN best = delta: bestA = a: bestP = p
@@ -1037,7 +1057,9 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
         CASE "PING"
             SendLine slot, "PONG"
         CASE "HELP"
-            SendLine slot, "INFO COMMANDS: PLAY | WATCH | NAME text | FIRE 0..90 1..100 | SAY text | MAP | STATUS | PING | QUIT"
+            SendLine slot, "INFO COMMANDS: PLAY | WATCH | NAME text | FIRE 0..90 1..100 | SAY text | MAP | STATUS | RULES | PING | QUIT"
+        CASE "RULES"
+            SendRules slot
         CASE "STATUS"
             DIM remSec AS LONG
             IF matchActive THEN
@@ -1485,7 +1507,7 @@ SUB ProcessRecord (lineIn AS STRING)
 
     ' Text records are allowed at any time.
     SELECT CASE tok
-        CASE "INFO", "PONG"
+        CASE "INFO", "PONG", "RULE"
             ShowRecord lineIn: EXIT SUB
         CASE "SAY"
             IF LEFT$(rest, 2) = "1 " OR LEFT$(rest, 2) = "2 " THEN
@@ -1884,9 +1906,9 @@ SUB TraceClientShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER, landed AS 
     DIM t AS DOUBLE, nx AS DOUBLE, ny AS DOUBLE, d AS DOUBLE, best AS DOUBLE
     DIM tEnd AS DOUBLE, tBest AS DOUBLE, pass AS INTEGER
     IF seat = 1 THEN s = 1.0# ELSE s = -1.0#
-    x0 = pX(seat) + s * 8.0#: y0 = pY(seat) + 14.0#
+    x0 = pX(seat) + s * LAUNCH_DX: y0 = pY(seat) + LAUNCH_DY
     v = VMAX * pwr / 100.0#: rad = ang * PI / 180.0#
-    best = 1E12: tEnd = 15.0#
+    best = 1E12: tEnd = FLIGHT_MAX
     FOR pass = 1 TO 2
         t = DT
         DO WHILE t <= tEnd
