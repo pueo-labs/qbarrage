@@ -89,11 +89,15 @@ async function normalDuel(color) {
     await c.gets("PLAY");
     c.send("HELLO qbarrage 1", "SEAT 1", ...SKYLINE, "TURN 1");
     await c.shows("SKYLINE (WIND=-12)");
-    // MAP does not use up the turn
+    // MAP and RULES do not use up the turn
     c.type("map");
     await c.gets("MAP");
     c.send("INFO the map");
     await c.shows("the map");
+    c.type("rules");
+    await c.gets("RULES");
+    c.send("RULE launch 8 14", "RULE end");
+    await c.shows("RULE launch 8 14");
     // Illegal entries never leave this machine
     for (const bad of ["95 50", "45 0", "45", "45 5x", "FIRE 45 50 60"]) c.type(bad);
     await c.until(() => c.out().split("NOT SENT").length === 6, "five local rejections");

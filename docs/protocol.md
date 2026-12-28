@@ -26,6 +26,7 @@ The server is authoritative: it alone simulates throws and reports results. Clie
 | `SPEC` | Sent instead of `SEAT n` when connected as a read-only spectator |
 | `SAY n text` | Chat from player n |
 | `INFO text` | Informational human-readable line (e.g. `HELP`, `MAP`); agents may ignore |
+| `RULE key ...` | One throw-rule or match-setting line sent only in reply to `RULES`, ending with `RULE end` |
 | `PONG` | Reply to `PING` |
 | `ERR text` | Your last line was rejected, with a reason |
 | `BYE text` | Connection closing |
@@ -38,7 +39,7 @@ A new connection holds no seat. It becomes a player or a spectator once:
 
 - `PLAY`, `NAME`, `FIRE` or `SAY` takes the next free seat at once and gets `SEAT n`.
 - `WATCH` becomes a spectator at once and gets `SPEC`.
-- `HELP`, `PING`, `STATUS` and `MAP` do not decide anything.
+- `HELP`, `PING`, `STATUS`, `MAP` and `RULES` do not decide anything.
 - With no decision after 3 seconds the server treats the connection as a player, so plain telnet works without typing anything first. `--seat-wait` sets the time (0.25 to 60 seconds; the minimum leaves a `WATCH` time to arrive).
 - If both seats are taken, a would-be player becomes a spectator.
 
@@ -67,6 +68,34 @@ Use `POS n pX pY` as the player's feet. In [NETPLAY.BAS](../NETPLAY.BAS), `SimTh
 3. On solid terrain, check splash damage. A hit within 16 pixels of a player's center, `(x - pX)^2 + (y - (pY + 8))^2 <= 256`, gives `PLAYER n`. Otherwise the impact is `SKY`. The crater radius is 12 pixels.
 4. The other player scores when a player is hit, even on a self-hit. The first player to reach `--win-score` (default 3) wins. Read the final `SCORE a b` in seat order. Both players receive `BYE match complete`.
 
+Send `RULES` at any time (before taking a seat, as a player, or as a spectator) to receive the exact constants `SimThrow` uses and the active match settings in one burst ending with `RULE end`. The server never sends `RULE` lines unasked, so older clients that reject unknown records stay unaffected.
+
+    RULE grid 640 400
+    RULE launch 8 14
+    RULE box 6 0 16
+    RULE splash 16 0 8
+    RULE physics 200 357.7708763999664 60
+    RULE flight 15
+    RULE crater 12
+    RULE wind 60
+    RULE winscore 3
+    RULE turntimeout 60
+    RULE end
+
+| key | fields | meaning |
+|---|---|---|
+| `grid` | `w h` | Playable field width and height in pixels (`0 <= x < w`, `0 <= y < h`) |
+| `launch` | `dx dy` | Release point `(pX + s * dx, pY + dy)` with `s = +1` for seat 1, `-1` for seat 2 |
+| `box` | `halfW yMin yMax` | Direct hit when `abs(x - pX) <= halfW` and `pY + yMin <= y <= pY + yMax` |
+| `splash` | `r dx dy` | Splash disc of radius `r` around `(pX + dx, pY + dy)` on solid terrain |
+| `physics` | `grav vmax ticks` | Gravity (`px/s^2`), top speed at power 100 (`px/s`), and ticks per second (`dt = 1 / ticks`) |
+| `flight` | `maxSec` | Maximum simulated flight time in seconds (`t < maxSec`) |
+| `crater` | `r` | Crater radius in pixels |
+| `wind` | `maxWind` | Maximum wind magnitude (`-maxWind` to `+maxWind` px/s^2) |
+| `winscore` | `n` | Active `--win-score` points required to win the match |
+| `turntimeout` | `sec` | Active `--turn-timeout` in seconds |
+| `end` | (none) | End of the `RULES` burst |
+
 ## Client to server
 
 | line | meaning |
@@ -78,6 +107,7 @@ Use `POS n pX pY` as the player's feet. In [NETPLAY.BAS](../NETPLAY.BAS), `SimTh
 | `HELP` | Request concise command summary (replied via `INFO` lines) |
 | `MAP` | Request a live ASCII skyline view (replied via `INFO` lines) |
 | `STATUS` | Request round, active turn, wind, score, and remaining turn clock (`INFO`) |
+| `RULES` | Request the server's throw constants and active match settings (replied via `RULE` lines ending with `RULE end`) |
 | `PING` | Keepalive check (server replies `PONG`) |
 | `WATCH` | Become a read-only spectator, at any time before taking a seat or before the round starts |
 | `QUIT` | Leave; the server replies `BYE` and closes |
@@ -90,7 +120,7 @@ Use `POS n pX pY` as the player's feet. In [NETPLAY.BAS](../NETPLAY.BAS), `SimTh
 - A player who waits 15 minutes for an opponent without sending a line gets `BYE` and frees the seat. `--lobby-wait` sets the time in seconds, and any line, such as `PING`, starts it again.
 - A connection that sends an HTTP request line or a line over 120 bytes before it has a seat or watches is closed. Otherwise a web page could use the browser on the host's own machine, whose address is trusted, to take a seat.
 - Default host policy is loopback-only (see the README): peers whose address is not `127.0.0.1` or `::1` are closed before `HELLO`. `--lan` allows RFC1918 private addresses plus loopback; `--internet` accepts any peer and prints an explicit cleartext warning. For remote play use the tunnel in [remote-play.md](remote-play.md) instead; it carries this protocol unchanged.
-- Spectators receive all game-state broadcasts (`SKY`, `POS`, `WIND`, `TURN`, `SHOT`, `IMPACT`, `CRATER`, `SCORE`, `SAY`, `BYE`) and may send `MAP`, `HELP`, `PING`, or `QUIT`, but `FIRE` and `SAY` return `ERR`.
+- Spectators receive all game-state broadcasts (`SKY`, `POS`, `WIND`, `TURN`, `SHOT`, `IMPACT`, `CRATER`, `SCORE`, `SAY`, `BYE`) and may send `MAP`, `HELP`, `STATUS`, `RULES`, `PING`, or `QUIT`, but `FIRE` and `SAY` return `ERR`.
 
 ## The terminal client
 
@@ -103,7 +133,7 @@ Use `POS n pX pY` as the player's feet. In [NETPLAY.BAS](../NETPLAY.BAS), `SimTh
 | your throw | a complete, legal throw is sent |
 | sent, waiting | `SHOT` (accepted) or `ERR` (back to your throw) |
 
-`MAP`, `STATUS`, `SAY` and rejected input never use up the turn. An illegal or early throw is not sent; an early one stays in the edit line.
+`MAP`, `STATUS`, `RULES`, `SAY` and rejected input never use up the turn. An illegal or early throw is not sent; an early one stays in the edit line.
 
 Every record is checked for its fields, ranges and place in the sequence before it changes the terrain, the turn or the screen. A throw is drawn only once its `SHOT`, `IMPACT` and `CRATER` all agree. Anything malformed, unknown or longer than 120 bytes ends the session with `PROTOCOL ERROR` and exit code 3. Remote text is shown with every non-printable byte replaced by `?`, so a server cannot send terminal control codes to the screen.
 
