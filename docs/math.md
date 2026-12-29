@@ -144,6 +144,12 @@ half   = z * sqrt(m (1 - m) / n + z^2 / (4 n^2)) / (1 + z^2 / n)
 
 A score between 0 and 1 with mean `m` has variance at most `m (1 - m)`, so this range is usually wider than it has to be. That is deliberate. In a simulation of 4,000 benchmarks for each of 16 cases (four score patterns, 5 to 250 skylines) it held the true score at least 93% of the time. The simpler `m +- z s / sqrt(n)` fell to 22% for a lopsided pairing with 5 skylines, because five equal results look like certainty. The verdict line names a side only when the whole range is on one side of 50%.
 
+Both `--bench` and `--serve --arena K` draw skylines and winds from an isolated skyline PRNG stream seeded from `--seed`, so any two opponents tested on the same seed face the exact same `K` paired skylines regardless of how many throws occurred on earlier pairs.
+
+In `--arena` mode (and in `--ref-rows` floor/ceiling rows), unfinished rounds are excluded from the decisive count `d = wins + losses` with `n = d / 2` skyline units. Interior counts (`0 < wins < d`) use the Wilson 95% interval (`wilson95`). Boundary counts (`wins = 0` or `losses = 0`) use the exact one-sided 95% Clopper-Pearson bound (`clopper_pearson_upper95`): `[0, 1 - 0.05^(1/n)]` at 0% and `[0.05^(1/n), 1]` at 100%.
+
+With `--arena-stop`, each completed skyline pair `p` produces a symmetric pair difference `d_p = (r_1 + r_2) / 2` in `{-1, -0.5, 0, +0.5, +1}` (where `r_i` is `+1` for an agent win, `0` for an unfinished round, and `-1` for an AI win). Under equal opponents with rooftops and first-thrower parity swapped, `E[d_p] = 0`, so for every fixed betting fraction `lambda` in `{0.25, 0.5, 0.75}` the product `M_p(lambda) = prod_{i=1..p} (1 + lambda * d_i)` is a nonnegative martingale with expectation 1 **[derived]**. The averaged positive and negative e-processes `E_p(+) = (1/3) sum M_p(lambda)` and `E_p(-) = (1/3) sum M_p(-lambda)` satisfy Ville's inequality: stopping only on a completed pair when `E_p(+) >= 40` (with `A_stronger`) or `E_p(-) >= 40` (with `B_stronger`) bounds the two-sided false-positive probability across all stopping times by `2 / 40 = 0.05`.
+
 ## Part 2: proof codes for the type-in listing
 
 ### 2.1 Normalization

@@ -56,10 +56,10 @@ For colorized phosphor terminal play with live parabolic trajectory arcs (`.` an
    Side A uses tier `--t1` and side B tier `--t2`. Every skyline is played twice with the rooftops swapped, and the score comes with a 95% interval ([math.md](math.md) 1.9). Twenty rounds are rarely enough to tell two tiers apart; 300 take a few seconds.
 5. **Paired TCP agent arena (`--arena K`):**
    ```sh
-   ./build/netplay --serve 4000 --arena 20 --vs-ai 2 --seed 7
+   ./build/netplay --serve 4000 --arena 20 --vs-ai 2 --seed 7 --ref-rows --arena-stop
    node tools/example-agent/agent.mjs 127.0.0.1 4000 SOLVER-JS
    ```
-   Plays `K` skylines twice each (`2K` rounds) with rooftops swapped on the identical untouched skyline and wind. The server sends `SEAT 1` / `SEAT 2` before each leg's snapshot, emits structured `RESULT round`, `RESULT arena`, and `RESULT verdict` lines before `BYE match complete`, and prints the `--bench`-style summary with its `ci_method` (`wilson95` inside `(0, 1)`, exact one-sided `clopper_pearson_upper95` at 0% or 100%). For slower agents (such as LLM-backed players), raise `--turn-timeout` (default 60 seconds); a timeout in arena mode ends that round as `reason forfeit`.
+   Plays up to `K` skylines twice each (`2K` rounds) with rooftops swapped on the identical untouched skyline and wind (matching `--bench` on the same `--seed`). The server sends `SEAT 1` / `SEAT 2` before each leg's snapshot, emits structured `RESULT round`, `RESULT arena`, and `RESULT verdict` lines before `BYE match complete`, and prints the `--bench`-style summary with its `ci_method` (`wilson95` inside `(0, 1)`, exact one-sided `clopper_pearson_upper95` at 0% or 100%). Add `--ref-rows` (also supported on `--bench`) to include floor (always-55-degrees fallback) and ceiling (exact `SimThrow` solver) benchmark rows on the exact same skylines. Add `--arena-stop` to stop lopsided runs early on a completed pair boundary once the anytime-valid paired e-process crosses 40.0 and matches the interval verdict. For slower agents (such as LLM-backed players), raise `--turn-timeout` (default 60 seconds); a timeout in arena mode ends that round as `reason forfeit`.
 
 ## How the reference agent handles a blocked skyline
 

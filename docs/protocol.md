@@ -109,9 +109,21 @@ Each round ends on a hit (`reason hit`), a turn timeout (`reason forfeit`, loss 
 
 ```
 RESULT round <n> pair <p> leg <1|2> agent_seat <1|2> winner <A|B|DRAW> reason <hit|forfeit|unfinished>
-RESULT arena wins <w> losses <l> unfinished <u> total <2K> rate <pct> ci <lo> <hi>
+RESULT arena wins <w> losses <l> unfinished <u> total <2P> rate <pct> ci <lo> <hi>
 RESULT verdict <A_stronger|B_stronger|inconclusive> ci_method <wilson95|clopper_pearson_upper95>
 ```
+
+Optional arena flags emit additional `RESULT` lines after `RESULT verdict` and before `BYE match complete`:
+
+```
+RESULT stop pairs <P> max <K> evalue <val>
+RESULT ref floor wins <w> losses <l> unfinished <u> total <2P> rate <pct> ci <lo> <hi>
+RESULT ref ceiling wins <w> losses <l> unfinished <u> total <2P> rate <pct> ci <lo> <hi>
+```
+
+- `--arena-stop` enables anytime-valid paired sequential stopping (`docs/math.md` Section 1.9). Checks run only after completed skyline pairs (`leg 2`) so seat symmetry and first-thrower parity stay intact. When the paired betting e-process crosses 40.0 and agrees with the 95% interval verdict, the server stops early and emits `RESULT stop`.
+- `--ref-rows` evaluates two in-process scale baselines over the exact same `P` paired skylines against `--vs-ai N`: `floor` (the always-55-degrees fallback thrower) and `ceiling` (exact integer `(angle, power)` search using the server's `SimThrow`, hitting first try whenever a legal hit exists; benchmark row only, not an AI tier).
+- Premature client disconnect or `QUIT` ends the match with `BYE` and emits no partial `RESULT arena` or `RESULT verdict`.
 
 The end-of-arena `RESULT arena` and `RESULT verdict` lines are sent right before `BYE match complete`, and the server also prints a `--bench`-style summary to stdout. With `n = (wins + losses) / 2` skyline units, `ci_method` is `wilson95` (Wilson 95% interval from [docs/math.md](math.md#19-arena-benchmark-paired-rounds-and-the-interval)) when `0 < wins < wins + losses`, and `clopper_pearson_upper95` (exact one-sided 95% Clopper-Pearson bound `1 - 0.05^(1/n)` at 0% and its complement `0.05^(1/n)` at 100%) at boundary counts. `verdict` is `A_stronger` when `lo > 50%`, `B_stronger` when `hi < 50%`, and `inconclusive` otherwise.
 
