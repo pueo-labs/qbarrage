@@ -1174,6 +1174,253 @@ async function testRulesAndReplay() {
   );
 }
 
+function parseArenaRecords(lines) {
+  const rounds = [];
+  let arena = null;
+  let verdict = null;
+  let curSnap = null;
+  const snapshots = new Map();
+  for (const line of lines) {
+    check(line.length <= 120, `server line exceeds 120 bytes (${line.length}): ${line}`);
+    if (line.startsWith("ROUND ")) {
+      curSnap = { round: Number(line.split(" ")[1]), sky: [], pos: [], wind: "" };
+      snapshots.set(curSnap.round, curSnap);
+    } else if (curSnap) {
+      if (line.startsWith("SKY ")) curSnap.sky.push(line);
+      else if (line.startsWith("POS ")) curSnap.pos.push(line);
+      else if (line.startsWith("WIND ")) curSnap.wind = line;
+    }
+    if (!line.startsWith("RESULT ")) continue;
+    const mRound = line.match(
+      /^RESULT round (\d+) pair (\d+) leg ([12]) agent_seat ([12]) winner (A|B|DRAW) reason (hit|forfeit|unfinished)$/
+    );
+    if (mRound) {
+      rounds.push({
+        round: Number(mRound[1]),
+        pair: Number(mRound[2]),
+        leg: Number(mRound[3]),
+        agentSeat: Number(mRound[4]),
+        winner: mRound[5],
+        reason: mRound[6],
+      });
+      continue;
+    }
+    const mArena = line.match(
+      /^RESULT arena wins (\d+) losses (\d+) unfinished (\d+) total (\d+) rate ([\d.]+)% ci ([\d.]+)% ([\d.]+)%$/
+    );
+    if (mArena) {
+      arena = {
+        wins: Number(mArena[1]),
+        losses: Number(mArena[2]),
+        unfinished: Number(mArena[3]),
+        total: Number(mArena[4]),
+        rate: Number(mArena[5]),
+        lo: Number(mArena[6]),
+        hi: Number(mArena[7]),
+      };
+      continue;
+    }
+    const mVerd = line.match(
+      /^RESULT verdict (A_stronger|B_stronger|inconclusive) ci_method (wilson95|clopper_pearson_upper95)$/
+    );
+    if (mVerd) {
+      verdict = { verdict: mVerd[1], ciMethod: mVerd[2] };
+      continue;
+    }
+    throw new Error(`unexpected RESULT line: ${line}`);
+  }
+  return { rounds, arena, verdict, snapshots };
+}
+
+function verifyArenaMath(parsed, expectedPairs) {
+  const { rounds, arena, verdict, snapshots } = parsed;
+  assert.equal(rounds.length, 2 * expectedPairs);
+  assert.ok(arena && verdict, "missing RESULT arena or RESULT verdict");
+  assert.equal(arena.total, 2 * expectedPairs);
+  assert.equal(arena.wins + arena.losses + arena.unfinished, arena.total);
+  const pairSnaps = [];
+  for (let p = 1; p <= expectedPairs; p++) {
+    const r1 = rounds[2 * (p - 1)];
+    const r2 = rounds[2 * (p - 1) + 1];
+    assert.deepEqual([r1.round, r1.pair, r1.leg, r1.agentSeat], [2 * p - 1, p, 1, 1]);
+    assert.deepEqual([r2.round, r2.pair, r2.leg, r2.agentSeat], [2 * p, p, 2, 2]);
+    const s1 = snapshots.get(r1.round);
+    const s2 = snapshots.get(r2.round);
+    assert.ok(s1 && s2 && s1.sky.length > 0, `missing snapshots for pair ${p}`);
+    assert.deepEqual(s2.sky, s1.sky, `pair ${p} leg 2 skyline differed from leg 1`);
+    assert.deepEqual(s2.pos, s1.pos, `pair ${p} leg 2 positions differed from leg 1`);
+    assert.equal(s2.wind, s1.wind, `pair ${p} leg 2 wind differed from leg 1`);
+    pairSnaps.push(JSON.stringify({ sky: s1.sky, pos: s1.pos, wind: s1.wind }));
+  }
+  const decisive = arena.wins + arena.losses;
+  const nEff = decisive / 2;
+  let wantRate, wantLo, wantHi, wantMethod;
+  if (decisive === 0) {
+    wantRate = 50; wantLo = 0; wantHi = 100; wantMethod = "wilson95";
+  } else if (arena.wins === 0) {
+    wantRate = 0; wantLo = 0; wantHi = (1 - Math.pow(0.05, 1 / nEff)) * 100;
+    wantMethod = "clopper_pearson_upper95";
+  } else if (arena.losses === 0) {
+    wantRate = 100; wantLo = Math.pow(0.05, 1 / nEff) * 100; wantHi = 100;
+    wantMethod = "clopper_pearson_upper95";
+  } else {
+    const m = arena.wins / decisive;
+    const z = 1.96;
+    const d = 1 + (z * z) / nEff;
+    const mid = (m + (z * z) / (2 * nEff)) / d;
+    const half = (z / d) * Math.sqrt((m * (1 - m)) / nEff + (z * z) / (4 * nEff * nEff));
+    wantRate = m * 100;
+    wantLo = Math.max(0, mid - half) * 100;
+    wantHi = Math.min(1, mid + half) * 100;
+    wantMethod = "wilson95";
+  }
+  assert.equal(verdict.ciMethod, wantMethod);
+  check(Math.abs(arena.rate - wantRate) <= 0.051, `rate ${arena.rate} != ${wantRate}`);
+  check(Math.abs(arena.lo - wantLo) <= 0.051, `lo ${arena.lo} != ${wantLo}`);
+  check(Math.abs(arena.hi - wantHi) <= 0.051, `hi ${arena.hi} != ${wantHi}`);
+  const wantVerd = wantLo > 50 ? "A_stronger" : wantHi < 50 ? "B_stronger" : "inconclusive";
+  assert.equal(verdict.verdict, wantVerd);
+  return pairSnaps;
+}
+
+async function testTcpArena() {
+  // 1. CLI validation errors must exit 2
+  const badClis = [
+    ["--serve", "41960", "--arena"],
+    ["--serve", "41960", "--arena", "0", "--vs-ai", "2"],
+    ["--serve", "41960", "--arena", "-3", "--vs-ai", "2"],
+    ["--serve", "41960", "--arena", "abc", "--vs-ai", "2"],
+    ["--serve", "41960", "--arena", "5"],
+    ["--arena", "5", "--vs-ai", "2"],
+  ];
+  for (const args of badClis) {
+    assert.throws(() => execFileSync(NETPLAY, args, { stdio: "ignore" }), { status: 2 });
+  }
+
+  // 2a. Known-good: reference agent on --arena 20 --vs-ai 2 --seed 7
+  const runRef = async () => {
+    const port = 41960;
+    let parsed, pairSnaps, srvOut;
+    await withServer(port, ["--arena", "20", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
+      const spec = await join("WATCH", { wait: "SPEC" });
+      const { stdout } = await execFileAsync(
+        process.execPath,
+        ["tools/example-agent/agent.mjs", "127.0.0.1", String(port), "REF-ARENA"],
+        { timeout: 30000 }
+      );
+      check(stdout.includes("seated as player 1") && stdout.includes("seated as player 2"), `reference agent did not swap seats: ${stdout}`);
+      check(stdout.includes("server closed: BYE match complete"), `reference agent did not finish: ${stdout}`);
+      await spec.waitFor((l) => l === "BYE match complete", "ref arena spec BYE", 10000);
+      for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+      assert.equal(srv.proc.exitCode, 0);
+      srvOut = srv.getOut();
+      parsed = parseArenaRecords(spec.all);
+      pairSnaps = verifyArenaMath(parsed, 20);
+      const byeIdx = spec.all.indexOf("BYE match complete");
+      const arenaIdx = spec.all.findIndex((l) => l.startsWith("RESULT arena "));
+      const verdIdx = spec.all.findIndex((l) => l.startsWith("RESULT verdict "));
+      check(arenaIdx > 0 && verdIdx === arenaIdx + 1 && verdIdx < byeIdx, "RESULT arena/verdict must precede BYE");
+      check(parsed.verdict.verdict === "A_stronger", `expected reference agent A_stronger, got ${JSON.stringify(parsed)}`);
+      check(srvOut.includes("ARENA COMPLETE") && srvOut.includes("VERDICT: A is stronger"), `missing server summary: ${srvOut}`);
+    });
+    return { parsed, pairSnaps };
+  };
+
+  // 2b. Known-bad: FIRE 0 1 agent on --arena 20 --vs-ai 2 --seed 7
+  const runBad = async () => {
+    const port = 41961;
+    let parsed, pairSnaps;
+    await withServer(port, ["--arena", "20", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
+      const c = await join("NAME FIRE01", { wait: "SEAT 1" });
+      let seat = 1;
+      const seenSeats = new Set([1]);
+      while (true) {
+        const line = await c.waitFor(
+          (l) => l.startsWith("SEAT ") || l.startsWith("TURN ") || l.startsWith("BYE "),
+          "bad agent arena event",
+          10000
+        );
+        if (line.startsWith("SEAT ")) {
+          seat = Number(line.split(" ")[1]);
+          seenSeats.add(seat);
+        } else if (line === `TURN ${seat}`) {
+          c.sendRaw("FIRE 0 1\n");
+        } else if (line.startsWith("BYE ")) {
+          assert.equal(line, "BYE match complete");
+          break;
+        }
+      }
+      for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+      assert.equal(srv.proc.exitCode, 0);
+      assert.deepEqual([...seenSeats].sort(), [1, 2]);
+      parsed = parseArenaRecords(c.all);
+      pairSnaps = verifyArenaMath(parsed, 20);
+      assert.equal(parsed.arena.wins, 0);
+      assert.equal(parsed.arena.losses + parsed.arena.unfinished, 40);
+      check(parsed.arena.losses >= 35, `expected FIRE 0 1 to lose almost all rounds: ${JSON.stringify(parsed.arena)}`);
+      assert.equal(parsed.verdict.ciMethod, "clopper_pearson_upper95");
+      assert.equal(parsed.verdict.verdict, "B_stronger");
+      check(srv.getOut().includes("VERDICT: B is stronger"), `bad agent stdout missing B verdict: ${srv.getOut()}`);
+    });
+    return { parsed, pairSnaps };
+  };
+
+  // 3. Built-in --bot (tier 1) vs --vs-ai 3 on --arena 20 --seed 7 agrees with --bench
+  const runBot = async () => {
+    const port = 41962;
+    let parsed;
+    await withServer(port, ["--arena", "20", "--vs-ai", "3", "--seed", "7"], async (join, srv) => {
+      const spec = await join("WATCH", { wait: "SPEC" });
+      const bot = spawn(NETPLAY, ["--bot", `127.0.0.1:${port}`, "--tier", "1"], { stdio: ["ignore", "pipe", "pipe"] });
+      let botOut = "";
+      bot.stdout.on("data", (d) => (botOut += d.toString()));
+      bot.stderr.on("data", (d) => (botOut += d.toString()));
+      const botExit = new Promise((r) => bot.on("exit", r));
+      try {
+        await spec.waitFor((l) => l === "BYE match complete", "bot arena spec BYE", 30000);
+        const code = await Promise.race([botExit, sleep(5000).then(() => -1)]);
+        assert.equal(code, 0, `--bot failed in arena mode (exit ${code}): ${botOut}`);
+        for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+        assert.equal(srv.proc.exitCode, 0);
+        parsed = parseArenaRecords(spec.all);
+        verifyArenaMath(parsed, 20);
+        assert.equal(parsed.verdict.verdict, "B_stronger");
+      } finally {
+        bot.kill();
+      }
+    });
+    return parsed;
+  };
+
+  // 4. Turn-timeout forfeit in arena mode (--arena 1 --turn-timeout 2)
+  const runForfeit = async () => {
+    const port = 41963;
+    await withServer(port, ["--arena", "1", "--vs-ai", "2", "--seed", "7", "--turn-timeout", "2"], async (join, srv) => {
+      const silent = await join("PLAY", { wait: "SEAT 1" });
+      await silent.waitFor((l) => l === "BYE match complete", "forfeit arena BYE", 12000);
+      for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+      assert.equal(srv.proc.exitCode, 0);
+      const parsed = parseArenaRecords(silent.all);
+      verifyArenaMath(parsed, 1);
+      assert.deepEqual(parsed.rounds.map((r) => [r.winner, r.reason]), [["B", "forfeit"], ["B", "forfeit"]]);
+      assert.equal(parsed.arena.wins, 0);
+      assert.equal(parsed.arena.losses, 2);
+      assert.equal(parsed.verdict.ciMethod, "clopper_pearson_upper95");
+      assert.equal(parsed.verdict.verdict, "inconclusive");
+    });
+  };
+
+  const [refRes, badRes, botRes] = await Promise.all([runRef(), runBad(), runBot(), runForfeit()]);
+  // Both agents faced the exact same 20 skylines and winds for --seed 7
+  assert.deepEqual(refRes.pairSnaps, badRes.pairSnaps, "same seed must give identical 20 paired skylines across agents");
+  console.log(
+    `[ok] TCP arena (--arena 20 --seed 7): ref=${refRes.parsed.arena.wins}/${refRes.parsed.arena.total} (${refRes.parsed.arena.rate}%, ` +
+    `CI ${refRes.parsed.arena.lo}%..${refRes.parsed.arena.hi}% ${refRes.parsed.verdict.ciMethod}, ${refRes.parsed.verdict.verdict}); ` +
+    `FIRE01=${badRes.parsed.arena.wins}/${badRes.parsed.arena.total} (CI ${badRes.parsed.arena.lo}%..${badRes.parsed.arena.hi}% ${badRes.parsed.verdict.ciMethod}, ${badRes.parsed.verdict.verdict}); ` +
+    `botT1vsT3=${botRes.arena.wins}/${botRes.arena.total} (${botRes.arena.rate}%, ${botRes.verdict.verdict}); forfeit+validation passed`
+  );
+}
+
 async function main() {
   await testPuzzles();
   // Each suite owns its port and server process, so they run side by side.
@@ -1182,6 +1429,7 @@ async function main() {
     testTurnGap(),
     testRulesAndReplay(),
     testArenaBench(),
+    testTcpArena(),
     testLoopbackPolicyLive(),
     testProtocolAndFuzz(),
     testRealBotVsTelnetMatch(),

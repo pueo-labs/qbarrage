@@ -54,6 +54,12 @@ For colorized phosphor terminal play with live parabolic trajectory arcs (`.` an
    ./build/netplay --bench 300 --t1 2 --t2 3 --seed 7
    ```
    Side A uses tier `--t1` and side B tier `--t2`. Every skyline is played twice with the rooftops swapped, and the score comes with a 95% interval ([math.md](math.md) 1.9). Twenty rounds are rarely enough to tell two tiers apart; 300 take a few seconds.
+5. **Paired TCP agent arena (`--arena K`):**
+   ```sh
+   ./build/netplay --serve 4000 --arena 20 --vs-ai 2 --seed 7
+   node tools/example-agent/agent.mjs 127.0.0.1 4000 SOLVER-JS
+   ```
+   Plays `K` skylines twice each (`2K` rounds) with rooftops swapped on the identical untouched skyline and wind. The server sends `SEAT 1` / `SEAT 2` before each leg's snapshot, emits structured `RESULT round`, `RESULT arena`, and `RESULT verdict` lines before `BYE match complete`, and prints the `--bench`-style summary with its `ci_method` (`wilson95` inside `(0, 1)`, exact one-sided `clopper_pearson_upper95` at 0% or 100%). For slower agents (such as LLM-backed players), raise `--turn-timeout` (default 60 seconds); a timeout in arena mode ends that round as `reason forfeit`.
 
 ## How the reference agent handles a blocked skyline
 
@@ -66,7 +72,7 @@ The agent skips its last accepted angle until it tries another or gets a fresh r
 Any language that can open a TCP socket and read newline-delimited ASCII lines can play qbarrage:
 
 1. Connect to `127.0.0.1:4000` and read until `\n`.
-2. Send `RULES` to read the server's throw constants (`RULE grid`, `launch`, `box`, `splash`, `physics`, `flight`, `crater`, `wind`, `winscore`, `turntimeout` through `RULE end`), then send `PLAY` or `NAME <name>` to take a seat without waiting and record your `SEAT n` (`1` = left, `s = +1`; `2` = right, `s = -1`).
+2. Send `RULES` to read the server's throw constants (`RULE grid`, `launch`, `box`, `splash`, `physics`, `flight`, `crater`, `wind`, `winscore`, `turntimeout` through `RULE end`), then send `PLAY` or `NAME <name>` to take a seat without waiting and record your `SEAT n` (`1` = left, `s = +1`; `2` = right, `s = -1`). Update your seat whenever a new `SEAT n` arrives between rounds (used by `--arena K` to swap rooftops).
 3. Populate a `w x h` boolean grid (from `RULE grid`, `640 x 400`) from `SKY x w h` lines (ground is `y = 0`, sky is `y = h - 1`) and update it on every `CRATER x y r` by clearing `(ix - x)^2 + (iy - y)^2 <= r^2`. Clear the whole grid on `SEED`.
 4. Read `POS 1 x y`, `POS 2 x y`, and `WIND a`.
 5. When `TURN <your_seat>` arrives, feed the values from `RULES` (see [throw rules](protocol.md#throw-rules)) into the [power solver](math.md#17-exact-power-solver-for-target-dx-dy-and-ai-learning) and send `FIRE <angle> <power>\n`.
