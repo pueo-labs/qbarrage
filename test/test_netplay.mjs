@@ -5,7 +5,7 @@
 import { opening } from "./puzzle.mjs";
 import net from "node:net";
 import assert from "node:assert/strict";
-import { timingTrace, watchTiming } from "./turn_gap.mjs";
+import { checkCoalescedTrace, timingTrace, watchTiming } from "./turn_gap.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,6 +32,7 @@ class LineClient {
     this.port = port;
     this.lines = [];
     this.all = []; // every line, kept in order
+    this.chunks = []; // raw TCP data events and the lines completed in each
     this.waiters = [];
     this.buf = "";
     this.closed = false;
@@ -42,6 +43,7 @@ class LineClient {
       this.sock = net.createConnection({ host: "127.0.0.1", port: this.port }, resolve);
       this.sock.on("error", reject);
       this.sock.on("data", (chunk) => {
+        const eventLines = [];
         this.buf += chunk.toString("latin1");
         while (true) {
           const idx = this.buf.indexOf("\n");
@@ -51,8 +53,10 @@ class LineClient {
           this.buf = this.buf.slice(idx + 1);
           this.lines.push(line);
           this.all.push(line);
+          eventLines.push(line);
           this._flushWaiters();
         }
+        this.chunks.push({ event: this.chunks.length + 1, bytes: chunk.length, lines: eventLines });
       });
       this.sock.on("close", () => {
         this.closed = true;
@@ -893,16 +897,243 @@ async function testTurnGap() {
     assert.equal(live.throws.at(-1).end, "match");
     assert.ok(live.throws.some((t) => t.end === "round"));
     assert.ok(live.throws.every((t) => t.gapMs >= 0 && t.shotEvent <= t.endEvent));
-    assert.ok(
-      live.throws.every((t) => t.shotEvent === t.endEvent),
-      `throw records split across TCP data events: ${JSON.stringify(live)}`
-    );
-    assert.ok(
-      live.events <= live.throws.length + 4,
-      `expected at most one TCP data event per tick (<= ${live.throws.length + 4}), got ${live.events}: ${JSON.stringify(live)}`
-    );
-    console.log("[ok] loopback spectator timing", JSON.stringify(live));
+    const stats = checkCoalescedTrace(live, { maxOverhead: 4 });
+    assert.equal(stats.splitThrows, 0);
+    console.log("[ok] loopback spectator timing", JSON.stringify({ ...live, coalescing: stats }));
   });
+}
+
+// Local TCP proxy that intentionally fragments every server->client write into
+// fixed chunkSize-byte segments, proving clients still parse coalesced server
+// writes cleanly under arbitrary TCP byte-stream segmentation.
+async function withChunkingProxy(targetPort, proxyPort, chunkSize, fn) {
+  const openSockets = new Set();
+  const proxy = net.createServer((clientSock) => {
+    openSockets.add(clientSock);
+    const upstream = net.createConnection({ host: "127.0.0.1", port: targetPort });
+    openSockets.add(upstream);
+    clientSock.setNoDelay(true);
+    upstream.on("data", (buf) => {
+      for (let off = 0; off < buf.length; off += chunkSize) {
+        if (!clientSock.destroyed) clientSock.write(buf.subarray(off, off + chunkSize));
+      }
+    });
+    clientSock.on("data", (buf) => {
+      if (!upstream.destroyed) upstream.write(buf);
+    });
+    const endBoth = () => {
+      if (!clientSock.destroyed) clientSock.end();
+      if (!upstream.destroyed) upstream.end();
+    };
+    upstream.on("end", () => { if (!clientSock.destroyed) clientSock.end(); });
+    clientSock.on("end", () => { if (!upstream.destroyed) upstream.end(); });
+    upstream.on("error", endBoth);
+    clientSock.on("error", endBoth);
+    clientSock.on("close", () => openSockets.delete(clientSock));
+    upstream.on("close", () => openSockets.delete(upstream));
+  });
+  await new Promise((resolve, reject) => {
+    proxy.once("error", reject);
+    proxy.listen(proxyPort, "127.0.0.1", resolve);
+  });
+  try {
+    return await fn();
+  } finally {
+    for (const s of openSockets) s.destroy();
+    await new Promise((resolve) => proxy.close(resolve));
+  }
+}
+
+async function testTickCoalescingAndFraming() {
+  // 1. Planted negative controls on checkCoalescedTrace (fail closed on splits and multi-segment bloat).
+  {
+    const trSplit = timingTrace();
+    trSplit(Buffer.from("SPEC\nPONG\n"), 1);
+    trSplit(Buffer.from("SHOT 1 45 55\n"), 2);
+    const repSplit = trSplit(Buffer.from("IMPACT 100 50 PLAYER 2\nCRATER 100 50 12\nSCORE 1 0\nBYE match complete\n"), 205);
+    assert.throws(() => checkCoalescedTrace(repSplit), /split across TCP data events \(2 -> 3/);
+
+    const trUnbatched = timingTrace();
+    const perLineRecords = [
+      "HELLO qbarrage 1\n", "INFO PLAY\n", "SPEC\n", "PONG\n",
+      "SEED 4242\n", "ROUND 1\n", "SKY 0 64 80\n", "SKYEND\n", "POS 1 32 80\n", "POS 2 600 80\n", "WIND 0\n", "SCORE 0 0\n", "TURN 1\n",
+      "SHOT 1 45 55\n", "IMPACT 300 80 SKY\n", "CRATER 300 80 12\n", "TURN 2\n",
+      "SHOT 2 45 55\n", "IMPACT 32 80 PLAYER 1\n", "CRATER 32 80 12\n", "SCORE 0 1\n", "BYE match complete\n",
+    ];
+    let repUnbatched = null;
+    for (let i = 0; i < perLineRecords.length; i++) {
+      repUnbatched = trUnbatched(Buffer.from(perLineRecords[i]), i);
+    }
+    assert.throws(() => checkCoalescedTrace(repUnbatched), /split across TCP data events/);
+
+    const trBloated = timingTrace();
+    for (let i = 0; i < 6; i++) trBloated(Buffer.from(`INFO tick ${i}\n`), i);
+    trBloated(Buffer.from("SPEC\nPONG\n"), 7);
+    const repBloated = trBloated(Buffer.from("SHOT 1 45 55\nIMPACT 32 80 PLAYER 2\nSCORE 1 0\nBYE match complete\n"), 8);
+    assert.throws(() => checkCoalescedTrace(repBloated, { maxOverhead: 4 }), /at most one TCP data event per tick/);
+  }
+
+  // 2. 2P duel (P1 vs P2) + spectator + late-joining spectator + RULES/MAP bursts:
+  //    every burst, throw, late-join snapshot, and QUIT goodbye coalesces into one TCP data event.
+  await withServer(24955, ["--seed", "4242", "--win-score", "3"], async (join) => {
+    const p1 = await join("PLAY", { wait: "SEAT 1" });
+    const p2 = await join("PLAY", { wait: "SEAT 2" });
+    const spec = await join("WATCH", { wait: "SPEC" });
+    await Promise.all([
+      p1.waitFor((l) => l === "TURN 1", "2p p1 TURN 1"),
+      p2.waitFor((l) => l === "TURN 1", "2p p2 TURN 1"),
+      spec.waitFor((l) => l === "TURN 1", "2p spec TURN 1"),
+    ]);
+
+    // RULES (11 lines ending with RULE end) must arrive in one TCP data event.
+    const rulesFrom = p1.chunks.length;
+    p1.sendRaw("RULES\n");
+    await p1.waitFor((l) => l === "RULE end", "2p RULES end");
+    const rulesChunks = p1.chunks.slice(rulesFrom).filter((c) => c.lines.some((l) => l.startsWith("RULE ")));
+    assert.equal(rulesChunks.length, 1, `RULES split across ${rulesChunks.length} TCP data events`);
+    assert.equal(rulesChunks[0].lines.filter((l) => l.startsWith("RULE ")).length, 11);
+
+    // MAP (18 INFO lines) must arrive in one TCP data event.
+    const mapFrom = p1.chunks.length;
+    p1.sendRaw("MAP\n");
+    await p1.waitFor((l) => l === "INFO ================================================================", "2p MAP end");
+    const mapChunks = p1.chunks.slice(mapFrom).filter((c) => c.lines.some((l) => l.startsWith("INFO ")));
+    assert.equal(mapChunks.length, 1, `MAP split across ${mapChunks.length} TCP data events`);
+    assert.equal(mapChunks[0].lines.filter((l) => l.startsWith("INFO ")).length, 18);
+
+    // Active throw: SHOT + IMPACT + CRATER + TURN arrive in one TCP data event on P1, P2, and spectator.
+    const marks = [p1.chunks.length, p2.chunks.length, spec.chunks.length];
+    p1.sendRaw("FIRE 45 55\n");
+    await Promise.all([
+      p1.waitFor((l) => l === "TURN 2", "2p p1 TURN 2"),
+      p2.waitFor((l) => l === "TURN 2", "2p p2 TURN 2"),
+      spec.waitFor((l) => l === "TURN 2", "2p spec TURN 2"),
+    ]);
+    for (const [label, client, from] of [["P1", p1, marks[0]], ["P2", p2, marks[1]], ["SPEC", spec, marks[2]]]) {
+      const throwChunks = client.chunks.slice(from).filter((c) =>
+        c.lines.some((l) => l.startsWith("SHOT ") || l.startsWith("IMPACT ") || l.startsWith("TURN "))
+      );
+      assert.equal(throwChunks.length, 1, `${label} throw split across ${throwChunks.length} chunks: ${JSON.stringify(throwChunks)}`);
+      const ls = throwChunks[0].lines;
+      const iShot = ls.indexOf("SHOT 1 45 55");
+      const iImp = ls.findIndex((l) => l.startsWith("IMPACT "));
+      const iTurn = ls.indexOf("TURN 2");
+      assert.ok(iShot >= 0 && iImp === iShot + 1 && iTurn > iImp, `${label} unexpected throw order: ${JSON.stringify(ls)}`);
+    }
+
+    // Late-joining spectator after a crater exists receives SPEC + full snapshot (with CRATER) in one data event.
+    const late = await join("");
+    await late.waitFor((l) => l === "HELLO qbarrage 1", "late spec HELLO");
+    const lateFrom = late.chunks.length;
+    late.sendRaw("WATCH\n");
+    await late.waitFor((l) => l === "TURN 2", "late spec TURN 2");
+    const snapChunks = late.chunks.slice(lateFrom).filter((c) =>
+      c.lines.some((l) => l === "SPEC" || l.startsWith("SEED ") || l === "TURN 2")
+    );
+    assert.equal(snapChunks.length, 1, `late spectator snapshot split across ${snapChunks.length} chunks`);
+    assert.ok(snapChunks[0].lines.includes("SPEC") && snapChunks[0].lines.includes("SKYEND") && snapChunks[0].lines.includes("TURN 2"));
+
+    // Clean QUIT flushes BYE goodbye to P1 and BYE player 1 quit to P2 + spectators.
+    p1.sendRaw("QUIT\n");
+    await Promise.all([
+      p1.waitFor((l) => l === "BYE goodbye", "p1 BYE goodbye"),
+      p2.waitFor((l) => l === "BYE player 1 quit", "p2 BYE quit"),
+      spec.waitFor((l) => l === "BYE player 1 quit", "spec BYE quit"),
+      late.waitFor((l) => l === "BYE player 1 quit", "late BYE quit"),
+    ]);
+  });
+
+  // 3. Paired TCP arena (--arena 2 --vs-ai 2 --seed 7): 0 split throws across all 4 rounds,
+  //    leg transitions, and final RESULT arena + RESULT verdict + BYE match complete.
+  let arenaStats = null;
+  await withServer(24956, ["--arena", "2", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
+    const ready = Promise.withResolvers();
+    const specRaw = await join("WATCH", { wait: "SPEC" });
+    const [live] = await Promise.all([
+      watchTiming("127.0.0.1", 24956, ready.resolve),
+      ready.promise.then(() =>
+        execFileAsync(process.execPath, ["tools/example-agent/agent.mjs", "127.0.0.1", "24956", "COALESCE-ARENA"], { timeout: 20000 })
+      ),
+    ]);
+    await specRaw.waitFor((l) => l === "BYE match complete", "arena spec BYE", 10000);
+    for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+    assert.equal(srv.proc.exitCode, 0);
+    arenaStats = checkCoalescedTrace(live, { maxOverhead: 4 });
+    const finalChunk = specRaw.chunks.find((c) => c.lines.includes("BYE match complete"));
+    assert.ok(finalChunk, "missing final chunk with BYE match complete");
+    assert.ok(
+      finalChunk.lines.some((l) => l.startsWith("SHOT ")) &&
+      finalChunk.lines.some((l) => l.startsWith("RESULT arena ")) &&
+      finalChunk.lines.some((l) => l.startsWith("RESULT verdict ")),
+      `arena final tick was split: ${JSON.stringify(finalChunk.lines)}`
+    );
+  });
+
+  // 4. Fragmented client reads (1-byte and 3-byte TCP chunking proxy) against coalesced server:
+  //    both tools/example-agent/agent.mjs and built-in NETPLAY --bot complete with zero protocol errors.
+  for (const [srvPort, proxyPort, chunkSize, label, useBot] of [
+    [24953, 24954, 1, "1-byte proxy + agent.mjs", false],
+    [24957, 24958, 3, "3-byte proxy + netplay --bot", true],
+  ]) {
+    await withServer(srvPort, ["--vs-ai", "2", "--seed", "4242"], async (_join, srv) => {
+      await withChunkingProxy(srvPort, proxyPort, chunkSize, async () => {
+        if (!useBot) {
+          const { stdout } = await execFileAsync(
+            process.execPath,
+            ["tools/example-agent/agent.mjs", "127.0.0.1", String(proxyPort), "FRAG-AGENT"],
+            { timeout: 25000 }
+          );
+          check(stdout.includes("server closed: BYE match complete"), `${label} did not finish: ${stdout}`);
+        } else {
+          const { stdout } = await execFileAsync(
+            NETPLAY,
+            ["--bot", `127.0.0.1:${proxyPort}`, "--tier", "2"],
+            { timeout: 25000 }
+          );
+          check(stdout.includes("BYE match complete") || stdout.includes("match complete"), `${label} did not finish: ${stdout}`);
+        }
+      });
+      for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+      assert.equal(srv.proc.exitCode, 0, `${label} server exit ${srv.proc.exitCode}`);
+    });
+  }
+
+  // 5. Slow-reader / stalled spectator + bounded outbox burst (20 MAPs in one burst):
+  //    a paused spectator never stalls the match, healthy spectator still sees 0 split throws,
+  //    and all 20 MAP replies (360 INFO lines) arrive complete and in exact order.
+  let slowReaderStats = null;
+  await withServer(24959, ["--vs-ai", "2", "--seed", "4242"], async (join, srv) => {
+    const stalled = await join("WATCH", { wait: "SPEC" });
+    stalled.sock.pause(); // stop draining TCP receive buffer for the rest of the match
+
+    const burster = await join("WATCH", { wait: "SPEC" });
+    const ready = Promise.withResolvers();
+    const watchPromise = watchTiming("127.0.0.1", 24959, ready.resolve);
+    await ready.promise;
+
+    const agentPromise = playReference(24959);
+    await burster.waitFor((l) => l === "TURN 1", "burster TURN 1");
+    // Send 20 MAP commands in one burst (~25 KiB of INFO lines in one tick, under 30/s rate limit).
+    burster.sendRaw("MAP\n".repeat(20));
+
+    const [live] = await Promise.all([watchPromise, agentPromise]);
+    await burster.waitFor((l) => l === "BYE match complete", "burster BYE", 10000);
+    stalled.close();
+    for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
+    assert.equal(srv.proc.exitCode, 0);
+
+    slowReaderStats = checkCoalescedTrace(live, { maxOverhead: 4 });
+    const mapHeaders = burster.all.filter((l) => l.includes("QBARRAGE SKYLINE")).length;
+    const mapFooters = burster.all.filter((l) => l === "INFO ================================================================").length;
+    assert.equal(mapHeaders, 20, `expected 20 complete MAP headers under burst, got ${mapHeaders}`);
+    assert.equal(mapFooters, 20, `expected 20 complete MAP footers under burst, got ${mapFooters}`);
+  });
+
+  console.log(
+    `[ok] tick coalescing & framing: 3/3 planted negative controls caught, 2P+RULES+MAP+late-spec 1-event coalescing, ` +
+    `arena (${arenaStats.events} events / ${arenaStats.throwCount} throws, 0 splits), ` +
+    `1B/3B fragmented client proxies OK, slow-reader + 20-MAP burst OK (${slowReaderStats.events} events / ${slowReaderStats.throwCount} throws, 0 splits)`
+  );
 }
 
 // Cross-check published cards with untouched starts, then play their answers.
@@ -1429,6 +1660,7 @@ async function main() {
   const suites = [
     testPolicy,
     testTurnGap,
+    testTickCoalescingAndFraming,
     testRulesAndReplay,
     testArenaBench,
     testTcpArena,

@@ -54,7 +54,7 @@ At the start of a round, and when a spectator joins during one, the server sends
 
     SEED, ROUND, SKY (one or more), CRATER (zero or more), SKYEND, POS 1, POS 2, WIND, SCORE, TURN
 
-Everything after `TURN` is live. A throw is reported as `SHOT`, `IMPACT`, then `CRATER` with the same x and y unless the impact was `OFF`. The server collects each connection's outgoing records during a tick and writes them in one `PUT` at the end of the tick (and before closing a connection), so a tick's records leave together instead of splitting across separate writes; clients still buffer until LF because TCP is a byte stream.
+Everything after `TURN` is live. A throw is reported as `SHOT`, `IMPACT`, then `CRATER` with the same x and y unless the impact was `OFF`. The server collects each connection's outgoing records during a tick (flushing early only if a single tick's burst would exceed the 64 KiB per-slot cap, well above the maximum 1,300-crater snapshot) and writes them in one `PUT` at the end of the tick and before closing a connection, so a tick's records leave together instead of splitting across separate writes; clients still buffer until LF because TCP is a byte stream.
 
 **The snapshot is bounded [derived].** Every crater center is a pixel that was still solid, so it lies more than r = 12 px from every earlier center. Discs of radius 6 around the centers therefore do not overlap. They fit in a (640 + 12) by (225 + 12) box, and equal discs inside a convex region cover at most pi / sqrt(12) of it, which allows at most 1,239 craters. The server reserves 1,300.
 
