@@ -260,11 +260,13 @@ function handleLine(line) {
   }
   if (cmd === "SEAT") {
     seat = Number(parts[1]);
+    pending = "";
     console.log(`[agent] seated as player ${seat}`);
   } else if (cmd === "SEED") {
     clearSky();
     turnCount = 0;
     lastAngle = null;
+    pending = "";
   } else if (cmd === "SKY") {
     addBuilding(Number(parts[1]), Number(parts[2]), Number(parts[3]));
   } else if (cmd === "POS") {
@@ -297,6 +299,8 @@ function handleLine(line) {
     }
   } else if (cmd === "SCORE") {
     console.log(`[agent] score ${plain(`${parts[1]} - ${parts[2]}`)}`);
+  } else if (cmd === "RESULT" && (parts[1] === "arena" || parts[1] === "verdict")) {
+    console.log(`[agent] ${plain(line)}`);
   } else if (cmd === "BYE") {
     console.log(`[agent] server closed: ${plain(line)}`);
     sock.end();

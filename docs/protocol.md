@@ -27,6 +27,7 @@ The server is authoritative: it alone simulates throws and reports results. Clie
 | `SAY n text` | Chat from player n |
 | `INFO text` | Informational human-readable line (e.g. `HELP`, `MAP`); agents may ignore |
 | `RULE key ...` | One throw-rule or match-setting line sent only in reply to `RULES`, ending with `RULE end` |
+| `RESULT ...` | Paired TCP arena (`--arena K`) per-round outcome and end-of-arena verdict records |
 | `PONG` | Reply to `PING` |
 | `ERR text` | Your last line was rejected, with a reason |
 | `BYE text` | Connection closing |
@@ -95,6 +96,24 @@ Send `RULES` at any time (before taking a seat, as a player, or as a spectator) 
 | `winscore` | `n` | Active `--win-score` points required to win the match |
 | `turntimeout` | `sec` | Active `--turn-timeout` in seconds |
 | `end` | (none) | End of the `RULES` burst |
+
+## Paired TCP arena (`--arena K`)
+
+Start the server with `--serve PORT --arena K --vs-ai N` (`K >= 1`, `--vs-ai` required) to evaluate any TCP agent against built-in AI tier `N` over `K` paired skylines (`2K` rounds). For each skyline `pair = 1..K`:
+
+1. Leg 1 places the agent on Seat 1 (left) and the built-in AI on Seat 2 (right).
+2. Leg 2 restores the exact untouched skyline and wind and swaps rooftops: the server sends `SEAT 2` before the round snapshot so the agent throws from Seat 2 (right) while the AI throws from Seat 1 (left). Before the next pair's Leg 1, the server sends `SEAT 1` again.
+3. The same rooftop throws first on both legs (`2 - (pair mod 2)`), matching `--bench` in [docs/math.md](math.md#19-arena-benchmark-paired-rounds-and-the-interval).
+
+Each round ends on a hit (`reason hit`), a turn timeout (`reason forfeit`, loss for the timed-out side), or 30 throws without a hit (`reason unfinished`, excluded from decisive `wins + losses`). Every `RESULT` record stays within the 120-byte plain-ASCII line limit and is only emitted when `--arena` is active:
+
+```
+RESULT round <n> pair <p> leg <1|2> agent_seat <1|2> winner <A|B|DRAW> reason <hit|forfeit|unfinished>
+RESULT arena wins <w> losses <l> unfinished <u> total <2K> rate <pct> ci <lo> <hi>
+RESULT verdict <A_stronger|B_stronger|inconclusive> ci_method <wilson95|clopper_pearson_upper95>
+```
+
+The end-of-arena `RESULT arena` and `RESULT verdict` lines are sent right before `BYE match complete`, and the server also prints a `--bench`-style summary to stdout. With `n = (wins + losses) / 2` skyline units, `ci_method` is `wilson95` (Wilson 95% interval from [docs/math.md](math.md#19-arena-benchmark-paired-rounds-and-the-interval)) when `0 < wins < wins + losses`, and `clopper_pearson_upper95` (exact one-sided 95% Clopper-Pearson bound `1 - 0.05^(1/n)` at 0% and its complement `0.05^(1/n)` at 100%) at boundary counts. `verdict` is `A_stronger` when `lo > 50%`, `B_stronger` when `hi < 50%`, and `inconclusive` otherwise.
 
 ## Client to server
 

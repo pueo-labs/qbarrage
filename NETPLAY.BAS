@@ -22,6 +22,7 @@ CONST DEFAULT_WINSCORE = 3, DEFAULT_TURNTIMEOUT = 60.0#
 CONST MAXSLOTS = 8
 CONST FLOODLINES = 300, MAXFORFEIT = 3
 CONST MAXPART = 24, PARTTIME = 0.25#
+CONST ARENA_MAXTURNS = 30
 
 ' Slot roles. A new connection is PENDING until it asks for a role or its
 ' wait runs out, so a watcher never holds a seat even for one frame.
@@ -83,6 +84,14 @@ DIM SHARED logErr AS INTEGER ' set by the LogTrouble trap
 DIM SHARED seatWait AS DOUBLE
 DIM SHARED cratN AS INTEGER
 DIM SHARED cratX(1 TO MAXCRATERS) AS INTEGER, cratY(1 TO MAXCRATERS) AS INTEGER
+DIM SHARED arenaPairs AS INTEGER, arenaPair AS INTEGER, arenaLeg AS INTEGER
+DIM SHARED arenaAgentSeat AS INTEGER, arenaAiSeat AS INTEGER, arenaAgentSlot AS INTEGER
+DIM SHARED arenaAgentName AS STRING, arenaSkyPrng AS _INTEGER64
+DIM SHARED arenaWins AS LONG, arenaLosses AS LONG, arenaUnfinished AS LONG
+DIM SHARED arenaRoundTurns AS INTEGER, arenaTotalTurns AS LONG
+DIM SHARED saveBCount AS INTEGER
+DIM SHARED saveBX(1 TO 14) AS INTEGER, saveBW(1 TO 14) AS INTEGER, saveBH(1 TO 14) AS INTEGER
+DIM SHARED savePX(1 TO 2) AS INTEGER, savePY(1 TO 2) AS INTEGER, saveWind AS INTEGER
 
 DIM SHARED cliState AS INTEGER, cliSeat AS INTEGER, cliConn AS LONG
 DIM SHARED cliError AS STRING, cliBot AS INTEGER, cliTier AS INTEGER
@@ -105,9 +114,10 @@ winScore = DEFAULT_WINSCORE: turnTimeout = DEFAULT_TURNTIMEOUT: vsAiTier = 0: bo
 keepAlive = 0: logPath = "": ansiMode = 0: seatWait = 3.0#: lobbyWait = 900.0#
 inMode = IN_KEYS: inPath = ""
 benchRounds = 10: benchT1 = 2: benchT2 = 3
+arenaPairs = 0: arenaAgentSeat = 1: arenaAiSeat = 2
 matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
 
-DIM i AS LONG, arg AS STRING
+DIM i AS LONG, arg AS STRING, arenaVal AS LONG
 i = 1
 DO WHILE i <= _COMMANDCOUNT
     arg = COMMAND$(i)
@@ -156,6 +166,12 @@ DO WHILE i <= _COMMANDCOUNT
         END IF
         IF vsAiTier < 1 THEN vsAiTier = 1
         IF vsAiTier > 3 THEN vsAiTier = 3
+    ELSEIF arg = "--arena" THEN
+        IF i >= _COMMANDCOUNT THEN PRINT "Arena needs a skyline pair count >= 1": SYSTEM 2
+        i = i + 1
+        IF NOT ParseIntStrict%(COMMAND$(i), arenaVal) THEN PRINT "Invalid --arena count": SYSTEM 2
+        IF arenaVal < 1 OR arenaVal > 10000 THEN PRINT "Arena count must be 1..10000": SYSTEM 2
+        arenaPairs = CINT(arenaVal)
     ELSEIF arg = "--tier" AND i < _COMMANDCOUNT THEN
         i = i + 1: botTier = VAL(COMMAND$(i))
     ELSEIF arg = "--turn-timeout" AND i < _COMMANDCOUNT THEN
@@ -186,6 +202,17 @@ DO WHILE i <= _COMMANDCOUNT
     i = i + 1
 LOOP
 
+IF arenaPairs > 0 THEN
+    IF mode <> "serve" THEN
+        PRINT "ERROR: --arena requires --serve and --vs-ai 1|2|3"
+        SYSTEM 2
+    END IF
+    IF vsAiTier = 0 THEN
+        PRINT "ERROR: --arena requires --vs-ai 1|2|3"
+        SYSTEM 2
+    END IF
+END IF
+
 SELECT CASE mode
     CASE "test-policy"
         IF RunPolicySelfTest% THEN SYSTEM 0 ELSE SYSTEM 1
@@ -213,7 +240,7 @@ RESUME NEXT
 SUB PrintUsage
     PRINT "qbarrage NETPLAY (protocol v1)"
     PRINT "Usage:"
-    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--seat-wait sec] [--lobby-wait sec] [--keep-alive] [--log file] [--lan|--internet]"
+    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--arena K] [--seat-wait sec] [--lobby-wait sec] [--keep-alive] [--log file] [--lan|--internet]"
     PRINT "  netplay --join  host:port [--ansi|--amber] [--input file|--line-input]"
     PRINT "  netplay --watch host:port [--ansi|--amber] [--input file]"
     PRINT "  netplay --bot   host:port [--tier 1|2|3]"
@@ -282,7 +309,7 @@ FUNCTION BenchRound% (tierL AS INTEGER, tierR AS INTEGER, first AS INTEGER, tota
     DIM ang AS INTEGER, pwr AS INTEGER, ix AS INTEGER, iy AS INTEGER
     DIM whatS AS STRING, hitP AS INTEGER
     seat = first
-    FOR turnIdx = 1 TO 30
+    FOR turnIdx = 1 TO ARENA_MAXTURNS
         totalTurns = totalTurns + 1
         IF seat = 1 THEN tier = tierL ELSE tier = tierR
         ComputeAiForSeat seat, tier, thrown(seat), ang, pwr
@@ -312,6 +339,49 @@ FUNCTION Pct$ (v AS DOUBLE)
     tenths = INT(v * 1000.0# + 0.5#)
     Pct$ = NumS$(tenths \ 10) + "." + NumS$(tenths MOD 10) + "%"
 END FUNCTION
+
+SUB ArenaScoreInterval (wins AS LONG, losses AS LONG, rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE, ciMethod AS STRING, verdict AS STRING)
+    ' Paired TCP arena interval using one skyline (two rounds) as the unit.
+    ' Excludes unfinished rounds from decisive w + l; uses exact one-sided 95%
+    ' Clopper-Pearson bound at 0% / 100% and Wilson 95% (docs/math.md 1.9) inside.
+    DIM decisive AS LONG, nEff AS DOUBLE
+    decisive = wins + losses
+    IF decisive <= 0 THEN
+        rate = 0.5#: lo = 0.0#: hi = 1.0#
+        ciMethod = "wilson95": verdict = "inconclusive"
+        EXIT SUB
+    END IF
+    nEff = decisive / 2.0#
+    IF wins = 0 THEN
+        rate = 0.0#
+        lo = 0.0#
+        hi = 1.0# - 0.05# ^ (1.0# / nEff)
+        ciMethod = "clopper_pearson_upper95"
+    ELSEIF losses = 0 THEN
+        rate = 1.0#
+        lo = 0.05# ^ (1.0# / nEff)
+        hi = 1.0#
+        ciMethod = "clopper_pearson_upper95"
+    ELSE
+        rate = wins / decisive
+        CONST AZ = 1.96#
+        DIM d AS DOUBLE, c AS DOUBLE, h AS DOUBLE
+        d = 1.0# + AZ * AZ / nEff
+        c = (rate + AZ * AZ / (2.0# * nEff)) / d
+        h = AZ * SQR(rate * (1.0# - rate) / nEff + AZ * AZ / (4.0# * nEff * nEff)) / d
+        lo = c - h: hi = c + h
+        IF lo < 0.0# THEN lo = 0.0#
+        IF hi > 1.0# THEN hi = 1.0#
+        ciMethod = "wilson95"
+    END IF
+    IF lo > 0.5# THEN
+        verdict = "A_stronger"
+    ELSEIF hi < 0.5# THEN
+        verdict = "B_stronger"
+    ELSE
+        verdict = "inconclusive"
+    END IF
+END SUB
 
 FUNCTION TryLog% (lineText AS STRING)
     ' Appends one line, or only opens the file when lineText is empty. An
@@ -776,6 +846,10 @@ SUB AdmitPlayer (slot AS INTEGER)
     slotRole(slot) = seat
     slotSince(slot) = TIMER(.001) ' the wait for an opponent starts here
     pName(seat) = "SYSOP-" + NumS$(seat) ' not the last player's name
+    IF arenaPairs > 0 THEN
+        arenaAgentSlot = slot
+        arenaAgentName = pName(seat)
+    END IF
     PRINT "[seat] slot=" + NumS$(slot) + " player=" + NumS$(seat)
     SendLine slot, "SEAT " + NumS$(seat)
 END SUB
@@ -873,6 +947,30 @@ SUB OpeningSkyline
     wind = RandRange%(-MAXWIND, MAXWIND)
 END SUB
 
+SUB SaveArenaSkyline
+    DIM i AS INTEGER
+    saveBCount = bCount
+    FOR i = 1 TO bCount
+        saveBX(i) = bX(i): saveBW(i) = bW(i): saveBH(i) = bH(i)
+    NEXT i
+    savePX(1) = pX(1): savePY(1) = pY(1)
+    savePX(2) = pX(2): savePY(2) = pY(2)
+    saveWind = wind
+END SUB
+
+SUB RestoreArenaSkyline
+    DIM i AS INTEGER
+    ClearSky
+    bCount = saveBCount
+    FOR i = 1 TO saveBCount
+        bX(i) = saveBX(i): bW(i) = saveBW(i): bH(i) = saveBH(i)
+        AddBuilding bX(i), bW(i), bH(i)
+    NEXT i
+    pX(1) = savePX(1): pY(1) = savePY(1)
+    pX(2) = savePX(2): pY(2) = savePY(2)
+    wind = saveWind
+END SUB
+
 SUB PuzzleMap (guessA AS INTEGER, guessP AS INTEGER)
     DIM a AS INTEGER, p AS INTEGER, i AS INTEGER, x AS INTEGER, y AS INTEGER
     DIM what AS STRING, cell AS STRING, rowText AS STRING, hit AS INTEGER
@@ -917,6 +1015,10 @@ SUB PuzzleMap (guessA AS INTEGER, guessP AS INTEGER)
 END SUB
 
 SUB StartServerRound
+    IF arenaPairs > 0 THEN
+        StartArenaRound
+        EXIT SUB
+    END IF
     roundNum = roundNum + 1
     OpeningSkyline
     curP = ((roundNum - 1) MOD 2) + 1
@@ -931,9 +1033,111 @@ SUB StartServerRound
     NEXT k
 END SUB
 
+SUB StartArenaRound
+    DIM k AS INTEGER, savedPrng AS _INTEGER64
+    IF arenaPair = 0 THEN
+        arenaPair = 1: arenaLeg = 1
+    ELSEIF arenaLeg = 1 THEN
+        arenaLeg = 2
+    ELSE
+        arenaPair = arenaPair + 1: arenaLeg = 1
+    END IF
+    roundNum = roundNum + 1
+    IF arenaLeg = 1 THEN
+        savedPrng = prng
+        prng = arenaSkyPrng
+        OpeningSkyline
+        arenaSkyPrng = prng
+        IF arenaPair = 1 THEN prng = arenaSkyPrng ELSE prng = savedPrng
+        SaveArenaSkyline
+        arenaAgentSeat = 1: arenaAiSeat = 2
+    ELSE
+        RestoreArenaSkyline
+        arenaAgentSeat = 2: arenaAiSeat = 1
+    END IF
+    IF arenaAgentSlot > 0 AND slotH(arenaAgentSlot) <> 0 THEN
+        slotRole(arenaAgentSlot) = arenaAgentSeat
+    END IF
+    pName(arenaAgentSeat) = arenaAgentName
+    pName(arenaAiSeat) = "BOT-T" + NumS$(vsAiTier)
+    curP = 2 - (arenaPair MOD 2)
+    idleTurns(1) = 0: idleTurns(2) = 0
+    aiTurn = 0: cratN = 0: arenaRoundTurns = 0
+    pScore(1) = arenaWins: pScore(2) = arenaLosses
+    matchActive = -1
+    turnStart = TIMER(.001)
+    AppendLog "ROUND " + NumS$(roundNum) + " SEED=" + NumS$(matchSeed) + " WIND=" + NumS$(wind) + " PAIR=" + NumS$(arenaPair) + " LEG=" + NumS$(arenaLeg) + " AGENT_SEAT=" + NumS$(arenaAgentSeat)
+    IF roundNum > 1 AND arenaAgentSlot > 0 AND slotH(arenaAgentSlot) <> 0 THEN
+        SendLine arenaAgentSlot, "SEAT " + NumS$(arenaAgentSeat)
+    END IF
+    FOR k = 1 TO MAXSLOTS
+        IF slotH(k) <> 0 AND slotRole(k) <> ROLE_PENDING THEN SendSkyState k
+    NEXT k
+END SUB
+
+SUB FinishArenaRound (winSeat AS INTEGER, reason AS STRING)
+    DIM winTag AS STRING, resLine AS STRING
+    IF winSeat = 0 THEN
+        winTag = "DRAW"
+        arenaUnfinished = arenaUnfinished + 1
+    ELSEIF winSeat = arenaAgentSeat THEN
+        winTag = "A"
+        arenaWins = arenaWins + 1
+    ELSE
+        winTag = "B"
+        arenaLosses = arenaLosses + 1
+    END IF
+    IF winSeat > 0 THEN
+        pScore(1) = arenaWins: pScore(2) = arenaLosses
+        Broadcast "SCORE " + NumS$(pScore(1)) + " " + NumS$(pScore(2))
+        AppendLog "SCORE " + NumS$(pScore(1)) + " " + NumS$(pScore(2))
+    END IF
+    resLine = "RESULT round " + NumS$(roundNum) + " pair " + NumS$(arenaPair) + " leg " + NumS$(arenaLeg) + " agent_seat " + NumS$(arenaAgentSeat) + " winner " + winTag + " reason " + reason
+    Broadcast resLine
+    AppendLog resLine
+    IF arenaPair >= arenaPairs AND arenaLeg = 2 THEN
+        DIM rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE
+        DIM ciMethod AS STRING, verdict AS STRING
+        DIM sumLine AS STRING, verdLine AS STRING
+        ArenaScoreInterval arenaWins, arenaLosses, rate, lo, hi, ciMethod, verdict
+        sumLine = "RESULT arena wins " + NumS$(arenaWins) + " losses " + NumS$(arenaLosses) + " unfinished " + NumS$(arenaUnfinished) + " total " + NumS$(2 * arenaPairs) + " rate " + Pct$(rate) + " ci " + Pct$(lo) + " " + Pct$(hi)
+        verdLine = "RESULT verdict " + verdict + " ci_method " + ciMethod
+        Broadcast sumLine: AppendLog sumLine
+        Broadcast verdLine: AppendLog verdLine
+        PrintArenaSummary rate, lo, hi, ciMethod, verdict
+        Broadcast "BYE match complete"
+        matchActive = 0
+        matchDone = -1
+    ELSE
+        StartServerRound
+    END IF
+END SUB
+
+SUB PrintArenaSummary (rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE, ciMethod AS STRING, verdict AS STRING)
+    DIM avgTenths AS LONG
+    PRINT "=== QBARRAGE TCP ARENA (SEED=" + NumS$(matchSeed) + ") ==="
+    PRINT "ROUNDS=" + NumS$(2 * arenaPairs) + "  SKYLINES=" + NumS$(arenaPairs) + "  (each played twice, rooftops swapped)"
+    PRINT "A(" + arenaAgentName + ") WINS=" + NumS$(arenaWins) + "  B(T" + NumS$(vsAiTier) + ") WINS=" + NumS$(arenaLosses) + "  UNFINISHED=" + NumS$(arenaUnfinished)
+    PRINT "A SCORE=" + Pct$(rate) + "  95% INTERVAL=" + Pct$(lo) + " TO " + Pct$(hi) + " (" + ciMethod + ")"
+    IF verdict = "A_stronger" THEN
+        PRINT "VERDICT: A is stronger"
+    ELSEIF verdict = "B_stronger" THEN
+        PRINT "VERDICT: B is stronger"
+    ELSE
+        PRINT "VERDICT: too close to call, try more rounds"
+    END IF
+    avgTenths = (arenaTotalTurns * 10) \ (2 * arenaPairs)
+    PRINT "AVG TURNS/ROUND=" + NumS$(avgTenths \ 10) + "." + NumS$(avgTenths MOD 10)
+    PRINT "ARENA COMPLETE"
+END SUB
+
 SUB ExecuteServerShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
     DIM shotMsg AS STRING
     idleTurns(seat) = 0
+    IF arenaPairs > 0 THEN
+        arenaRoundTurns = arenaRoundTurns + 1
+        arenaTotalTurns = arenaTotalTurns + 1
+    END IF
     shotMsg = "SHOT " + _TRIM$(STR$(seat)) + " " + _TRIM$(STR$(ang)) + " " + _TRIM$(STR$(pwr))
     Broadcast shotMsg
     AppendLog shotMsg
@@ -952,17 +1156,23 @@ SUB ExecuteServerShot (seat AS INTEGER, ang AS INTEGER, pwr AS INTEGER)
     IF hitP > 0 THEN
         DIM winner AS INTEGER
         winner = 3 - hitP
-        pScore(winner) = pScore(winner) + 1
-        Broadcast "SCORE " + _TRIM$(STR$(pScore(1))) + " " + _TRIM$(STR$(pScore(2)))
-        AppendLog "SCORE " + _TRIM$(STR$(pScore(1))) + " " + _TRIM$(STR$(pScore(2)))
-        IF pScore(winner) >= winScore THEN
-            Broadcast "INFO MATCH WINNER PLAYER " + _TRIM$(STR$(winner)) + " (" + pName(winner) + ")"
-            Broadcast "BYE match complete"
-            matchActive = 0
-            matchDone = -1
+        IF arenaPairs > 0 THEN
+            FinishArenaRound winner, "hit"
         ELSE
-            StartServerRound
+            pScore(winner) = pScore(winner) + 1
+            Broadcast "SCORE " + _TRIM$(STR$(pScore(1))) + " " + _TRIM$(STR$(pScore(2)))
+            AppendLog "SCORE " + _TRIM$(STR$(pScore(1))) + " " + _TRIM$(STR$(pScore(2)))
+            IF pScore(winner) >= winScore THEN
+                Broadcast "INFO MATCH WINNER PLAYER " + _TRIM$(STR$(winner)) + " (" + pName(winner) + ")"
+                Broadcast "BYE match complete"
+                matchActive = 0
+                matchDone = -1
+            ELSE
+                StartServerRound
+            END IF
         END IF
+    ELSEIF arenaPairs > 0 AND arenaRoundTurns >= ARENA_MAXTURNS THEN
+        FinishArenaRound 0, "unfinished"
     ELSE
         curP = 3 - curP
         turnStart = TIMER(.001)
@@ -1121,6 +1331,7 @@ SUB HandleClientLine (slot AS INTEGER, lineIn AS STRING)
                 SendLine slot, "ERR name must be 1 to 16 printable chars"
             ELSE
                 pName(slotRole(slot)) = rest
+                IF arenaPairs > 0 AND slot = arenaAgentSlot THEN arenaAgentName = rest
                 Broadcast "INFO P" + _TRIM$(STR$(slotRole(slot))) + " IS " + rest
             END IF
         CASE "SAY"
@@ -1229,8 +1440,13 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
         PRINT "POLICY: INTERNET opt-in (all peers accepted; cleartext warning acknowledged)"
     END IF
     IF vsAiTier > 0 THEN PRINT "MODE: 1P vs built-in AI (tier " + _TRIM$(STR$(vsAiTier)) + ")"
+    IF arenaPairs > 0 THEN PRINT "MODE: TCP ARENA (" + NumS$(arenaPairs) + " paired skylines = " + NumS$(2 * arenaPairs) + " rounds vs AI tier " + NumS$(vsAiTier) + ")"
 
     SeedPrng matchSeed
+    arenaSkyPrng = prng
+    arenaPair = 0: arenaLeg = 0: arenaAgentSeat = 1: arenaAiSeat = 2: arenaAgentSlot = 0
+    arenaWins = 0: arenaLosses = 0: arenaUnfinished = 0: arenaTotalTurns = 0: arenaRoundTurns = 0
+    arenaAgentName = "SYSOP-1"
     pName(1) = "SYSOP-1": pName(2) = "SYSOP-2"
     IF vsAiTier > 0 THEN pName(2) = "BOT-T" + _TRIM$(STR$(vsAiTier))
     pScore(1) = 0: pScore(2) = 0
@@ -1286,11 +1502,11 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
         END IF
 
         ' 4. Built-in server AI turn if --vs-ai enabled
-        IF matchActive AND vsAiTier > 0 AND curP = 2 THEN
+        IF matchActive AND vsAiTier > 0 AND curP = arenaAiSeat THEN
             DIM aiA AS INTEGER, aiP AS INTEGER
-            ComputeAiForSeat 2, vsAiTier, aiTurn, aiA, aiP
+            ComputeAiForSeat arenaAiSeat, vsAiTier, aiTurn, aiA, aiP
             aiTurn = aiTurn + 1
-            ExecuteServerShot 2, aiA, aiP
+            ExecuteServerShot arenaAiSeat, aiA, aiP
         END IF
 
         ' 5. Read incoming TCP chunks from every connected slot
@@ -1317,15 +1533,19 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
         IF matchActive THEN
             IF Since#(turnStart) >= turnTimeout THEN
                 Broadcast "INFO P" + _TRIM$(STR$(curP)) + " FORFEITED TURN (TIMEOUT)"
-                idleTurns(curP) = idleTurns(curP) + 1
-                IF idleTurns(curP) >= MAXFORFEIT THEN
-                    ' Nobody is there. Ending the match frees every seat.
-                    Broadcast "BYE player " + NumS$(curP) + " is away"
-                    matchActive = 0: matchDone = -1
+                IF arenaPairs > 0 THEN
+                    FinishArenaRound 3 - curP, "forfeit"
                 ELSE
-                    curP = 3 - curP
-                    turnStart = TIMER(.001)
-                    Broadcast "TURN " + _TRIM$(STR$(curP))
+                    idleTurns(curP) = idleTurns(curP) + 1
+                    IF idleTurns(curP) >= MAXFORFEIT THEN
+                        ' Nobody is there. Ending the match frees every seat.
+                        Broadcast "BYE player " + NumS$(curP) + " is away"
+                        matchActive = 0: matchDone = -1
+                    ELSE
+                        curP = 3 - curP
+                        turnStart = TIMER(.001)
+                        Broadcast "TURN " + _TRIM$(STR$(curP))
+                    END IF
                 END IF
             END IF
         ELSEIF matchDone = 0 THEN
@@ -1352,6 +1572,10 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
             IF keepAlive THEN
                 matchSeed = ((matchSeed * 73 + 1337) MOD 89999) + 10000
                 SeedPrng matchSeed
+                arenaSkyPrng = prng
+                arenaPair = 0: arenaLeg = 0: arenaAgentSeat = 1: arenaAiSeat = 2: arenaAgentSlot = 0
+                arenaWins = 0: arenaLosses = 0: arenaUnfinished = 0: arenaTotalTurns = 0: arenaRoundTurns = 0
+                arenaAgentName = "SYSOP-1"
                 pScore(1) = 0: pScore(2) = 0
                 pName(1) = "SYSOP-1": pName(2) = "SYSOP-2"
                 IF vsAiTier > 0 THEN pName(2) = "BOT-T" + _TRIM$(STR$(vsAiTier))
@@ -1530,7 +1754,7 @@ SUB ProcessRecord (lineIn AS STRING)
 
     ' Text records are allowed at any time.
     SELECT CASE tok
-        CASE "INFO", "PONG", "RULE"
+        CASE "INFO", "PONG", "RULE", "RESULT"
             ShowRecord lineIn: EXIT SUB
         CASE "SAY"
             IF LEFT$(rest, 2) = "1 " OR LEFT$(rest, 2) = "2 " THEN
@@ -1549,7 +1773,7 @@ SUB ProcessRecord (lineIn AS STRING)
     ok = 0
     SELECT CASE tok
         CASE "SEAT"
-            IF cliState = CS_LOBBY AND cliSeat = 0 AND ReadInts%(rest, 1, v()) THEN
+            IF (cliState = CS_LOBBY OR (cliState <> CS_SYNC AND cliSeat > 0)) AND shotStep = 0 AND ReadInts%(rest, 1, v()) THEN
                 IF v(1) = 1 OR v(1) = 2 THEN cliSeat = v(1): ok = -1
             END IF
         CASE "SPEC"
