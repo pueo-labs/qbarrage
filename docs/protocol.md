@@ -53,7 +53,7 @@ At the start of a round, and when a spectator joins during one, the server sends
 
     SEED, ROUND, SKY (one or more), CRATER (zero or more), SKYEND, POS 1, POS 2, WIND, SCORE, TURN
 
-Everything after `TURN` is live. A throw is reported as `SHOT`, `IMPACT`, then `CRATER` with the same x and y unless the impact was `OFF`.
+Everything after `TURN` is live. A throw is reported as `SHOT`, `IMPACT`, then `CRATER` with the same x and y unless the impact was `OFF`. The server collects each connection's outgoing records during a tick and writes them in one `PUT` at the end of the tick (and before closing a connection), so a tick's records leave together instead of splitting across separate writes; clients still buffer until LF because TCP is a byte stream.
 
 **The snapshot is bounded [derived].** Every crater center is a pixel that was still solid, so it lies more than r = 12 px from every earlier center. Discs of radius 6 around the centers therefore do not overlap. They fit in a (640 + 12) by (225 + 12) box, and equal discs inside a convex region cover at most pi / sqrt(12) of it, which allows at most 1,239 craters. The server reserves 1,300.
 
@@ -157,4 +157,4 @@ For an authorized two-machine comparison on a trusted LAN, add `--lan` to the se
 - `shotMs` measures arrival of the complete SHOT line since connect. `gapMs` measures the interval from that line to the complete next TURN or final BYE. Separate ordinary turns, next-round snapshots and match endings using `end`.
 - `shotEvent` and `endEvent` count receiver data callbacks from one. Equal event numbers mean both line endings arrived in the same callback. TCP may split or combine writes arbitrarily. This observation cannot establish packet counts, server send time or the cause of delay.
 
-The automated loopback test checks parsing and completion without a timing threshold. A real link comparison is still required before deciding whether to batch server writes.
+The automated loopback test checks parsing, completion, and per-tick write coalescing (`shotEvent === endEvent` on every throw and at most one data event per server tick without a wall-clock timing threshold). A real link comparison is still useful to measure off-loopback latency reduction.
