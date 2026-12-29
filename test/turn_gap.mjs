@@ -49,6 +49,39 @@ export function timingTrace(ready = () => {}) {
   };
 }
 
+export function checkCoalescedTrace(report, opts = {}) {
+  const maxOverhead = opts.maxOverhead ?? 4;
+  if (!report || !Array.isArray(report.throws) || report.throws.length === 0) {
+    throw new Error("coalescing check requires at least one completed throw");
+  }
+  let splitThrows = 0;
+  let maxEventSpan = 0;
+  for (let i = 0; i < report.throws.length; i++) {
+    const t = report.throws[i];
+    const span = t.endEvent - t.shotEvent;
+    if (span > maxEventSpan) maxEventSpan = span;
+    if (span !== 0) {
+      splitThrows++;
+      throw new Error(
+        `throw ${i + 1} split across TCP data events (${t.shotEvent} -> ${t.endEvent}, end=${t.end}): ${JSON.stringify(report)}`
+      );
+    }
+  }
+  const maxEvents = report.throws.length + maxOverhead;
+  if (report.events > maxEvents) {
+    throw new Error(
+      `expected at most one TCP data event per tick (<= ${maxEvents}), got ${report.events}: ${JSON.stringify(report)}`
+    );
+  }
+  return {
+    splitThrows,
+    maxEventSpan,
+    events: report.events,
+    throwCount: report.throws.length,
+    maxEvents,
+  };
+}
+
 export function watchTiming(host, port, ready = () => {}) {
   return new Promise((resolve, reject) => {
     const trace = timingTrace(ready);

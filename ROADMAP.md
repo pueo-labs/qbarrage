@@ -205,7 +205,7 @@ Two independent reviews, one of the new game and one of the whole repository. Ea
 
 ## Still open
 
-- Compare throw arrival gaps on a real LAN with the [spectator timing probe](docs/protocol.md#timing-a-throw-from-a-spectator) before changing server writes (#34).
+- Compare throw arrival gaps on a real two-machine LAN with the [spectator timing probe](docs/protocol.md#timing-a-throw-from-a-spectator) to quantify off-loopback savings from per-tick write coalescing (#34).
 
 - A person who has not seen the project types and repairs a listing from the printed pages ([issue 4](https://github.com/pueo-labs/qbarrage/issues/4)).
 - Ask QB64-PE for a bind address in `_OPENHOST` (Wave 6).

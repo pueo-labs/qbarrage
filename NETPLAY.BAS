@@ -22,6 +22,7 @@ CONST DEFAULT_WINSCORE = 3, DEFAULT_TURNTIMEOUT = 60.0#
 CONST MAXSLOTS = 8
 CONST FLOODLINES = 300, MAXFORFEIT = 3
 CONST MAXPART = 24, PARTTIME = 0.25#
+CONST MAXOUTBUF = 65536 ' per-slot outbox flush cap (well above 1300-crater snapshot)
 CONST ARENA_MAXTURNS = 30
 
 ' Slot roles. A new connection is PENDING until it asks for a role or its
@@ -732,7 +733,14 @@ END SUB
 SUB SendLine (slot AS INTEGER, lineText AS STRING)
     IF slotH(slot) = 0 THEN EXIT SUB
     IF _CONNECTED(slotH(slot)) = 0 THEN EXIT SUB
-    slotOut(slot) = slotOut(slot) + lineText + CHR$(10)
+    DIM addS AS STRING
+    addS = lineText + CHR$(10)
+    IF LEN(slotOut(slot)) > 0 AND LEN(slotOut(slot)) + LEN(addS) > MAXOUTBUF THEN
+        FlushSlot slot
+        IF slotH(slot) = 0 THEN EXIT SUB
+        IF _CONNECTED(slotH(slot)) = 0 THEN EXIT SUB
+    END IF
+    slotOut(slot) = slotOut(slot) + addS
 END SUB
 
 SUB FlushSlot (slot AS INTEGER)
