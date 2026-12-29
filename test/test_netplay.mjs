@@ -109,18 +109,19 @@ async function startServer(args) {
   let out = "";
   proc.stdout.on("data", (d) => (out += d.toString()));
   proc.stderr.on("data", (d) => (out += d.toString()));
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     if (out.includes("LISTENING ON PORT")) return { proc, getOut: () => out };
     if (proc.exitCode !== null) throw new Error(`Server exited early (${proc.exitCode}): ${out}`);
     await sleep(50);
   }
   proc.kill();
-  throw new Error(`Server did not start listening in time: ${out}`);
+  throw new Error(`Server did not start listening in time (${args.join(" ")}): ${out}`);
 }
 
 async function testPolicy() {
-  const out = execFileSync(NETPLAY, ["--test-policy"], { encoding: "utf8" }).trim();
+  const { stdout } = await execFileAsync(NETPLAY, ["--test-policy"]);
+  const out = stdout.trim();
   if (!out.includes("PASS")) throw new Error(`Policy self-test failed: ${out}`);
   console.log(`[ok] ${out}`);
 }
@@ -1294,7 +1295,7 @@ async function testTcpArena() {
     ["--arena", "5", "--vs-ai", "2"],
   ];
   for (const args of badClis) {
-    assert.throws(() => execFileSync(NETPLAY, args, { stdio: "ignore" }), { status: 2 });
+    await assert.rejects(execFileAsync(NETPLAY, args), (err) => err.code === 2);
   }
 
   // 2a. Known-good: reference agent on --arena 20 --vs-ai 2 --seed 7
@@ -1423,35 +1424,48 @@ async function testTcpArena() {
 
 async function main() {
   await testPuzzles();
-  // Each suite owns its port and server process, so they run side by side.
-  const results = await Promise.allSettled([
-    testPolicy(),
-    testTurnGap(),
-    testRulesAndReplay(),
-    testArenaBench(),
-    testTcpArena(),
-    testLoopbackPolicyLive(),
-    testProtocolAndFuzz(),
-    testRealBotVsTelnetMatch(),
-    testWatchersNeverPlay(),
-    testSeatsStayReserved(),
-    testExampleAgentVsServerAiAndKeepAlive(),
-    testBlockedThrows(),
-    testLogTrouble(),
-    testRateLimitSparesThrows(),
-    testAgentRetries(),
-    testQuickWatcherIsNotSeated(),
-    testFullHouse(),
-    testKeepAliveQueue(),
-    testMatchEndGoodbyes(),
-    testMatchEndWatcher(),
-    testNameLeavesWithPlayer(),
-    testLongBurst(),
-    testWebPageIsNotAPlayer(),
-    testFloodIsClosed(),
-    testAbsentPlayers(),
-  ]);
-  const failed = results.filter((r) => r.status === "rejected").map((r) => r.reason.message);
+  // Each suite owns its port and server process; bound concurrency so 2-vCPU CI
+  // runners do not starve server startup timers.
+  const suites = [
+    testPolicy,
+    testTurnGap,
+    testRulesAndReplay,
+    testArenaBench,
+    testTcpArena,
+    testLoopbackPolicyLive,
+    testProtocolAndFuzz,
+    testRealBotVsTelnetMatch,
+    testWatchersNeverPlay,
+    testSeatsStayReserved,
+    testExampleAgentVsServerAiAndKeepAlive,
+    testBlockedThrows,
+    testLogTrouble,
+    testRateLimitSparesThrows,
+    testAgentRetries,
+    testQuickWatcherIsNotSeated,
+    testFullHouse,
+    testKeepAliveQueue,
+    testMatchEndGoodbyes,
+    testMatchEndWatcher,
+    testNameLeavesWithPlayer,
+    testLongBurst,
+    testWebPageIsNotAPlayer,
+    testFloodIsClosed,
+    testAbsentPlayers,
+  ];
+  const failed = [];
+  let next = 0;
+  const workers = Math.min(8, Math.max(4, os.availableParallelism()));
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < suites.length) {
+      const fn = suites[next++];
+      try {
+        await fn();
+      } catch (err) {
+        failed.push(err.message);
+      }
+    }
+  }));
   if (failed.length > 0) throw new Error(failed.join("\n"));
   console.log("NETPLAY TESTS PASS (all suites green)");
 }
