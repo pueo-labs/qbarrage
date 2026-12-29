@@ -50,6 +50,9 @@ DIM SHARED adX(1 TO 3) AS DOUBLE, adY(1 TO 3) AS DOUBLE, adOut(1 TO 3) AS INTEGE
 DIM SHARED canvas AS LONG, terImg AS LONG, terHw AS LONG, skyHw AS LONG, farHw AS LONG, midHw AS LONG
 DIM SHARED glassHw AS LONG, cloudHw AS LONG, terDirty AS INTEGER
 DIM SHARED glowHw(0 TO 7) AS LONG, smokeHw(0 TO 7) AS LONG, diskHw(1 TO NDISK) AS LONG
+DIM SHARED bounceHw(0 TO 7) AS LONG, layerFx AS INTEGER
+DIM SHARED impX(1 TO 4) AS DOUBLE, impY(1 TO 4) AS DOUBLE, impR(1 TO 4) AS DOUBLE, impT(1 TO 4) AS INTEGER, impI AS INTEGER
+DIM SHARED liveHwImgs AS INTEGER, peakHwImgs AS INTEGER
 DIM SHARED atlas(1 TO 5) AS LONG
 DIM SHARED camX AS DOUBLE, camY AS DOUBLE, camZ AS DOUBLE, shake AS DOUBLE, flash AS INTEGER
 DIM SHARED tick AS LONG, onTitle AS INTEGER, weather AS INTEGER, stormT AS INTEGER, slowT AS INTEGER
@@ -78,6 +81,7 @@ DIM SHARED postWho(1 TO 12) AS STRING, postText(1 TO 12) AS STRING, postN AS INT
 ' === MAIN ===
 Setup
 IF INSTR(LCASE$(COMMAND$), "--mute") THEN quiet = -1 ' this time only, not saved
+IF INSTR(LCASE$(COMMAND$), "--baseline-art") THEN layerFx = 0 ' matched A/B study baseline
 OpenPicture
 DO
     TitleScreen
@@ -94,7 +98,7 @@ RESUME NEXT
 ' ----------------------------------------------------------------
 SUB Setup
     DIM i AS INTEGER, a AS STRING, b AS STRING
-    musicOn = -1: soundOn = -1: textSpeed = 2: stage = 1
+    musicOn = -1: soundOn = -1: textSpeed = 2: stage = 1: layerFx = -1
     seed = 1 + INT(TIMER * 100) MOD 2000000
     RANDOMIZE TIMER
     RESTORE Disks
@@ -221,6 +225,7 @@ SUB StartFight (kind AS INTEGER, hp AS INTEGER, missBy AS DOUBLE)
     FOR i = 1 TO 3: adOut(i) = 0: adX(i) = 0: NEXT
     FOR i = 1 TO 12: sAct(i) = 0: NEXT
     FOR i = 1 TO 6: popT(i) = 0: NEXT
+    FOR i = 1 TO 4: impT(i) = 0: NEXT
     FOR i = 1 TO 400: plife(i) = 0: NEXT
     banOn = 0: helpers = 0: helperDue = 0: theirTurns = 0: turnNo = 0: winner = 0
     myThrows = 0: myHits = 0: barkT = 0: noteT = 0: slowT = 0: noteS = ""
@@ -521,6 +526,7 @@ SUB Explode (x AS DOUBLE, y AS DOUBLE, k AS INTEGER, own AS INTEGER, hit AS INTE
     DIM r AS INTEGER, p AS INTEGER, q AS INTEGER, d AS DOUBLE, reach AS DOUBLE, h AS DOUBLE, missed AS INTEGER
     r = BlastR%(k, own): reach = r + 26: missed = -1
     Carve x, y, r
+    impI = impI MOD 4 + 1: impX(impI) = x: impY(impI) = y: impR(impI) = r: impT(impI) = 32
     Burst x, y, 26 + r \ 2, 0: Burst x, y, 10 + r \ 6, 1: Burst x, y, 8, 3
     shake = r / 5: IF k = 4 THEN flash = 6
     Tone 90 + r, .99992, .5, .5, 3: Tone 110, .99994, .5, .45, 0
@@ -1241,6 +1247,13 @@ SUB Repaint ' everything that depends on the color, not on the fight
                 PSET (x, y), Ink~&(.1 + .1 * d, INT(d * (i + 1) * 22))
         NEXT: NEXT
         Hard im, smokeHw(i)
+        ' Pre-baked surface-clipped phosphor bounce sprite for nearby roof/crater ledges
+        im = _NEWIMAGE(128, 48, 32): _DEST im: _DONTBLEND im
+        FOR y = 0 TO 47: FOR x = 0 TO 127
+                d = Clamp#(1 - SQR(((x - 63.5) / 63.5) ^ 2 + ((y - 12.0) / 35.0) ^ 2), 0, 1)
+                PSET (x, y), Ink~&(.62 + .38 * d * d, INT(d * d * (i + 1) * 24))
+        NEXT: NEXT
+        Hard im, bounceHw(i)
     NEXT
     FOR i = 1 TO NDISK
         im = _NEWIMAGE(64, 64, 32): _DEST im: DiskArt i, 32, 32, 1: Hard im, diskHw(i)
@@ -1269,7 +1282,12 @@ SUB Repaint ' everything that depends on the color, not on the fight
 END SUB
 
 SUB Hard (im AS LONG, hw AS LONG) ' hand a finished picture to the graphics card
-    IF hw < -1 THEN _FREEIMAGE hw
+    IF hw < -1 THEN
+        _FREEIMAGE hw
+    ELSE
+        liveHwImgs = liveHwImgs + 1
+        IF liveHwImgs > peakHwImgs THEN peakHwImgs = liveHwImgs
+    END IF
     hw = _COPYIMAGE(im, 33)
     _DEST 0
     _FREEIMAGE im
@@ -1325,21 +1343,32 @@ SUB PaintSky
         Oval mxx + 10, myy - 22, 6, 5, Ink~&(.8, 255): Oval mxx - 12, myy + 20, 7, 6, Ink~&(.82, 255)
     END IF
     Hard im, skyHw
-    PaintRow farHw, 300, .09 + night * .06, 46, 5
-    PaintRow midHw, 420, .055 + night * .03, 74, 8
+    IF n = 8 THEN mxx = 640
+    PaintRow farHw, 300, .09 + night * .06, 46, 5, night, mxx
+    PaintRow midHw, 420, .055 + night * .03, 74, 8, night, mxx
 END SUB
 
 ' One distant row of buildings, wider than the screen so it can drift
-SUB PaintRow (hw AS LONG, top AS INTEGER, v AS DOUBLE, wide AS INTEGER, gap AS INTEGER)
+SUB PaintRow (hw AS LONG, top AS INTEGER, v AS DOUBLE, wide AS INTEGER, gap AS INTEGER, night AS DOUBLE, sunX AS DOUBLE)
     DIM im AS LONG, x AS INTEGER, w AS INTEGER, h AS INTEGER, i AS INTEGER, j AS INTEGER, y AS INTEGER
+    DIM rim AS DOUBLE, haze AS DOUBLE, edgeX AS INTEGER
     im = _NEWIMAGE(SW + 240, SH, 32): _DEST im: x = -20
     WHILE x < SW + 240
         w = wide * (.6 + RND * .9): h = top + RND * 190
         FOR y = h TO SH - 1
-            LINE (x, y)-(x + w, y), Ink~&(v + .10 * (y - h) / SH, 255)
+            haze = .10 * (y - h) / SH
+            IF layerFx THEN haze = haze + (.03 + night * .055) * ((y - h) / SH) ^ 1.4
+            LINE (x, y)-(x + w, y), Ink~&(v + haze, 255)
         NEXT
-        LINE (x + w - 1, h)-(x + w, SH), Ink~&(v + .09, 255), BF
-        LINE (x, h)-(x + w, h), Ink~&(v + .09, 255)
+        IF layerFx THEN
+            rim = .11 + night * .09
+            IF x + w \ 2 < sunX THEN edgeX = x + w - 1 ELSE edgeX = x
+            LINE (edgeX, h)-(edgeX + 1, SH), Ink~&(v + rim, 255), BF
+            LINE (x, h)-(x + w, h + 1), Ink~&(v + rim * .9, 255), BF
+        ELSE
+            LINE (x + w - 1, h)-(x + w, SH), Ink~&(v + .09, 255), BF
+            LINE (x, h)-(x + w, h), Ink~&(v + .09, 255)
+        END IF
         IF RND < .3 THEN LINE (x + w \ 2, h - 20 - RND * 40)-(x + w \ 2 + 1, h), Ink~&(v, 255), BF
         FOR j = h + 8 TO SH - 1 STEP gap * 2
             FOR i = x + 6 TO x + w - 8 STEP gap * 2
@@ -1355,9 +1384,13 @@ END SUB
 SUB BuildTown
     DIM x AS INTEGER, w AS INTEGER, h AS INTEGER, i AS INTEGER, j AS INTEGER, n AS INTEGER, v AS DOUBLE, m AS _MEM
     DIM ax AS INTEGER, lit AS DOUBLE, a AS _UNSIGNED _BYTE, sign AS INTEGER, y AS INTEGER, was AS LONG
+    DIM bh AS INTEGER, lightX AS DOUBLE, sunStage AS INTEGER, rimV AS DOUBLE
     was = _DEST
     IF terImg < -1 THEN _FREEIMAGE terImg
     terImg = _NEWIMAGE(SW, SH, 32): _DEST terImg
+    sunStage = 0: IF fkind(2) <= 8 AND onTitle = 0 THEN sunStage = fkind(2)
+    lightX = 300 + sunStage * 95: IF sunStage = 0 THEN lightX = 1130
+    IF sunStage = 8 THEN lightX = 640
     x = 0: sign = Pick%(0, 5)
     WHILE x < SW
         n = n + 1
@@ -1372,10 +1405,32 @@ SUB BuildTown
         NEXT
         FOR j = h + 12 TO SH - 1 STEP 8 ' brick courses
             LINE (x, j)-(x + w - 1, j), Ink~&(v * .7, 255)
-            FOR i = x + (j \ 8 MOD 2) * 9 TO x + w - 2 STEP 18: LINE (i, j)-(i, j + 7), Ink~&(v * .72, 255): NEXT
+            FOR i = x + (j \ 8 MOD 2) * 9 TO x + w - 2 STEP 18
+                IF layerFx THEN
+                    ' Pure-integer spatial hash: zero Rand# drift, zero alpha change
+                    bh = ((x * 37 + j * 19 + i * 13) MOD 11) - 5
+                    IF i + 16 < x + w - 1 AND j + 7 < SH THEN
+                        LINE (i + 1, j + 1)-(i + 16, j + 6), Ink~&(v * (.92 + bh * .014) * (1 - .45 * (j - h) / SH), 255), BF
+                    END IF
+                END IF
+                LINE (i, j)-(i, j + 7), Ink~&(v * .72, 255)
+            NEXT
         NEXT
-        LINE (x + w - 4, h)-(x + w - 1, SH), Ink~&(v + .16, 255), BF ' moonlit edge
-        LINE (x, h)-(x + 2, SH), Ink~&(v * .4, 255), BF
+        IF layerFx THEN
+            rimV = v + .18 + Clamp#((sunStage - 4) / 4, 0, 1) * .12
+            IF x + w \ 2 < lightX THEN
+                LINE (x + w - 4, h)-(x + w - 1, SH), Ink~&(rimV, 255), BF ' light-facing bevel
+                LINE (x + w - 1, h)-(x + w - 1, SH), Ink~&(rimV + .12, 255)
+                LINE (x, h)-(x + 2, SH), Ink~&(v * .36, 255), BF
+            ELSE
+                LINE (x, h)-(x + 3, SH), Ink~&(rimV, 255), BF ' light-facing bevel
+                LINE (x, h)-(x, SH), Ink~&(rimV + .12, 255)
+                LINE (x + w - 3, h)-(x + w - 1, SH), Ink~&(v * .36, 255), BF
+            END IF
+        ELSE
+            LINE (x + w - 4, h)-(x + w - 1, SH), Ink~&(v + .16, 255), BF ' moonlit edge
+            LINE (x, h)-(x + 2, SH), Ink~&(v * .4, 255), BF
+        END IF
         LINE (x, h)-(x + w - 1, h + 8), Ink~&(v + .10, 255), BF
         LINE (x, h)-(x + w - 1, h + 1), Ink~&(.62, 255), BF
         LINE (x, h + 9)-(x + w - 1, h + 11), Ink~&(v * .35, 255), BF
@@ -1385,6 +1440,9 @@ SUB BuildTown
                 IF Rand# < lit THEN
                     LINE (i, j)-(i + 12, j + 20), Ink~&(.72 + Rand# * .2, 255), BF
                     LINE (i, j + 12)-(i + 12, j + 20), Ink~&(.55, 255), BF
+                    IF layerFx AND ((i * 17 + j * 31) MOD 5 = 0) THEN
+                        LINE (i + 1, j + 1)-(i + 11, j + 6), Ink~&(.38, 255), BF ' half-pulled blind
+                    END IF
                     IF Rand# < .25 THEN LINE (i + 4, j + 7)-(i + 8, j + 20), Ink~&(.15, 255), BF ' somebody is up
                 ELSE
                     LINE (i, j)-(i + 12, j + 20), Ink~&(v * .35, 255), BF
@@ -1528,10 +1586,50 @@ SUB Spin (hw AS LONG, x AS DOUBLE, y AS DOUBLE, r AS DOUBLE, a AS DOUBLE)
     _MAPTRIANGLE (0, 0)-(63, 63)-(0, 63), hw TO(u - c + s, v - s - c)-(u + c - s, v + s + c)-(u - c - s, v - s + c), , _SMOOTH
 END SUB
 
+' Read-only probe for nearby visible roof or crater surface pixel (never alters solid()).
+FUNCTION GroundSurfaceY% (wx AS DOUBLE, wy AS DOUBLE, maxScan AS INTEGER)
+    DIM sy AS INTEGER, dy AS INTEGER, ix AS INTEGER, iy AS INTEGER
+    ix = INT(wx): iy = INT(wy)
+    IF ix < 0 OR ix >= SW THEN GroundSurfaceY% = -1: EXIT FUNCTION
+    FOR dy = 0 TO maxScan STEP 2
+        sy = iy + dy
+        IF sy >= 0 AND sy < STREET THEN
+            IF IsSolid%(ix, sy) THEN GroundSurfaceY% = sy: EXIT FUNCTION
+        END IF
+        IF dy > 0 THEN
+            sy = iy - dy
+            IF sy >= 0 AND sy < STREET THEN
+                IF IsSolid%(ix, sy) THEN GroundSurfaceY% = sy: EXIT FUNCTION
+            END IF
+        END IF
+    NEXT
+    GroundSurfaceY% = -1
+END FUNCTION
+
+' Clipped pre-baked light bounce grounded onto nearby solid roof/facade ledges only.
+SUB GroundGlow (wx AS DOUBLE, wy AS DOUBLE, r AS DOUBLE, k AS INTEGER)
+    DIM s AS INTEGER, ox AS DOUBLE, gy AS INTEGER, a AS SINGLE, b AS SINGLE, qw AS SINGLE, qh AS SINGLE
+    IF layerFx = 0 OR k < 0 THEN EXIT SUB
+    _DEST 0
+    FOR s = -1 TO 1
+        ox = wx + s * r * .45
+        gy = GroundSurfaceY%(ox, wy, INT(r * .85) + 12)
+        IF gy >= 0 THEN
+            a = ScrX!(ox): b = ScrY!(gy): qw = r * .72 * camZ: qh = r * .28 * camZ
+            _PUTIMAGE (a - qw, b - qh * .35)-(a + qw, b + qh * 1.15), bounceHw(Clamp#(k, 0, 7)), , , _SMOOTH
+        END IF
+    NEXT
+END SUB
+
 SUB DrawTown
     DIM l AS SINGLE, t AS SINGLE, d AS SINGLE, x AS INTEGER
     IF terDirty THEN
-        IF terHw < -1 THEN _FREEIMAGE terHw
+        IF terHw < -1 THEN
+            _FREEIMAGE terHw
+        ELSE
+            liveHwImgs = liveHwImgs + 1
+            IF liveHwImgs > peakHwImgs THEN peakHwImgs = liveHwImgs
+        END IF
         terHw = _COPYIMAGE(terImg, 33): terDirty = 0
     END IF
     _DEST 0
@@ -2229,6 +2327,13 @@ SUB FightDraw (n AS INTEGER, byMouse AS INTEGER)
     a = camX: b = camY
     IF shake > .3 THEN camX = camX + (RND - .5) * shake: camY = camY + (RND - .5) * shake: shake = shake * .88
     DrawTown
+    ' Grounded rooftop and crater-rim phosphor bounce (strictly visual, read-only solid() probe)
+    FOR i = 1 TO 4
+        IF impT(i) > 0 THEN
+            IF n > 0 THEN impT(i) = impT(i) - 1
+            IF layerFx AND calm = 0 THEN GroundGlow impX(i), impY(i), impR(i) + 28, INT(impT(i) * 7 / 32)
+        END IF
+    NEXT
     ' Lights and smoke
     FOR i = 1 TO 400
         IF plife(i) > 0 THEN
@@ -2243,7 +2348,10 @@ SUB FightDraw (n AS INTEGER, byMouse AS INTEGER)
         END IF
     NEXT
     FOR i = 1 TO 2
-        IF fhp(i) > 0 THEN Soft fx(i), fy(i) - 24, 62, 1 - 2 * (cur = i), 0
+        IF fhp(i) > 0 THEN
+            IF layerFx THEN GroundGlow fx(i), fy(i), 54, 2 - (cur = i) * 2
+            Soft fx(i), fy(i) - 24, 62, 1 - 2 * (cur = i), 0
+        END IF
         IF fshield(i) > 0 THEN Soft fx(i), fy(i) - 26, 58, 5, 0
         DrawFighter i
     NEXT
@@ -2255,6 +2363,8 @@ SUB FightDraw (n AS INTEGER, byMouse AS INTEGER)
     NEXT
     IF flash > 0 THEN flash = flash - 1: IF calm = 0 THEN Soft camX, camY, 900, flash, 0
     NewCanvas
+    ' In layered mode, keep weather behind duel decision cues (trails, aim dots, wind, HUD)
+    IF layerFx THEN Weathering
     ' Your last throw stays in the air as a faint line
     FOR j = 1 TO 2
         c = 60: IF phase = PFLY AND cur = j THEN c = 200
@@ -2273,7 +2383,7 @@ SUB FightDraw (n AS INTEGER, byMouse AS INTEGER)
             END IF
         END IF
     NEXT
-    Weathering
+    IF layerFx = 0 THEN Weathering
     FOR i = 1 TO 2
         IF fshield(i) > 0 THEN CIRCLE (ScrX!(fx(i)), ScrY!(fy(i) - 26)), 40 * camZ, Ink~&(.95, 255): CIRCLE (ScrX!(fx(i)), ScrY!(fy(i) - 26)), 41 * camZ, Ink~&(.6, 255)
     NEXT

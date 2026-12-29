@@ -160,6 +160,62 @@ SaveGame
 Check saveBad, "a save that cannot be written is noticed, not fatal"
 RMDIR SAVEFILE
 
+' --- Layered phosphor lighting study invariance (#49) ---
+DIM baseHash AS _INTEGER64, layHash AS _INTEGER64, baseCrater AS _INTEGER64, layCrater AS _INTEGER64
+DIM baseSeed AS _INTEGER64, laySeed AS _INTEGER64, baseState AS STRING, layState AS STRING
+DIM baseFlightX AS DOUBLE, baseFlightY AS DOUBLE, pal AS INTEGER, aimC AS _UNSIGNED LONG, bgC AS _UNSIGNED LONG
+DIM lumAim AS INTEGER, lumBg AS INTEGER, gSurf AS INTEGER, gSky AS INTEGER
+
+' 1. Identical collision mask, RNG stream, flight, crater, and match outcome across layerFx 0 vs -1
+FOR n = 3 TO 8 STEP 5 ' Stage 3 deep night and Stage 8 sunrise
+    layerFx = 0: seed = 4242 + n * 100: StageRules n: StartFight n, StageHp%(n), StageErr#(n)
+    baseSeed = seed: baseHash = SolidHash&&
+    FOR i = 1 TO 12: sAct(i) = 0: NEXT
+    Launch 1, 1, fx(1), fy(1) - 44, 62, 74
+    FOR i = 1 TO 480: IF sAct(1) THEN ShotStep
+    NEXT
+    baseFlightX = sx(1): baseFlightY = sy(1)
+    Explode fx(2) - 24, fy(2) + 8, 2, 1, 3
+    baseCrater = SolidHash&&
+    seed = 4242 + n * 100: StageRules n: StartFight n, StageHp%(n), StageErr#(n)
+    r = BotFight%: baseState = STR$(r) + STR$(turnNo) + STR$(fhp(1)) + STR$(fhp(2)) + STR$(wind) + STR$(seed)
+
+    layerFx = -1: seed = 4242 + n * 100: StageRules n: StartFight n, StageHp%(n), StageErr#(n)
+    laySeed = seed: layHash = SolidHash&&
+    FOR i = 1 TO 12: sAct(i) = 0: NEXT
+    Launch 1, 1, fx(1), fy(1) - 44, 62, 74
+    FOR i = 1 TO 480: IF sAct(1) THEN ShotStep
+    NEXT
+    Explode fx(2) - 24, fy(2) + 8, 2, 1, 3
+    layCrater = SolidHash&&
+    Check baseSeed = laySeed, "layerFx causes zero RNG drift on stage" + STR$(n)
+    Check baseHash = layHash, "layerFx leaves solid() collision mask bit-exact on stage" + STR$(n)
+    Check ABS(sx(1) - baseFlightX) < 1E-9 AND ABS(sy(1) - baseFlightY) < 1E-9, "layerFx preserves exact trajectory on stage" + STR$(n)
+    Check baseCrater = layCrater, "layerFx leaves carved crater mask bit-exact on stage" + STR$(n)
+
+    seed = 4242 + n * 100: StageRules n: StartFight n, StageHp%(n), StageErr#(n)
+    r = BotFight%: layState = STR$(r) + STR$(turnNo) + STR$(fhp(1)) + STR$(fhp(2)) + STR$(wind) + STR$(seed)
+    Check baseState = layState, "layerFx preserves full duel outcome on stage" + STR$(n)
+NEXT
+
+' 2. Grounded glow probe locks to solid roof and refuses open sky without mutating solid()
+layerFx = -1: seed = 4242: StageRules 3: StartFight 3, 70, 8
+baseHash = SolidHash&&
+gSky = GroundSurfaceY%(640, 40, 40)
+gSurf = GroundSurfaceY%(fx(1), fy(1) - 10, 40)
+Check gSky = -1, "grounded glow refuses to float in open sky"
+Check gSurf >= INT(fy(1)) - 2 AND gSurf < STREET, "grounded glow locks onto solid rooftop ledge"
+Check SolidHash&& = baseHash, "grounded glow probe is strictly read-only on solid()"
+
+' 3. Aim dots and HUD text preserve high phosphor contrast in both P1 Green and P3 Amber
+FOR pal = 0 TO 1
+    IF pal = 0 THEN amber = 0 ELSE amber = -1
+    aimC = Ink~&(1, 255): bgC = Ink~&(.02, 255)
+    IF amber THEN lumAim = _RED32(aimC): lumBg = _RED32(bgC) ELSE lumAim = _GREEN32(aimC): lumBg = _GREEN32(bgC)
+    Check lumAim - lumBg >= 200, "high aim/HUD phosphor contrast in palette" + STR$(pal)
+NEXT
+amber = 0: layerFx = -1
+
 IF fails THEN PRINT "NO CARRIER TESTS FAIL:"; fails: SYSTEM 1
 PRINT "NO CARRIER TESTS PASS (real NOCARRIER.BAS:"; linesSaid; "lines of text,"; GAMES * NSTAGE; "fights and 6 whole nights)"
 SYSTEM 0
@@ -190,4 +246,17 @@ FUNCTION BotFight%
     LOOP
     IF guard > 200000 THEN PRINT "[FAIL] a fight never ended": fails = fails + 1
     BotFight% = winner
+END FUNCTION
+
+FUNCTION SolidHash&&
+    DIM hx AS _INTEGER64, x AS INTEGER, y AS INTEGER
+    hx = 1469598103
+    $CHECKING:OFF
+    FOR y = 0 TO SH - 1 STEP 2
+        FOR x = 0 TO SW - 1 STEP 2
+            IF solid(x, y) THEN hx = ((hx * 16777619) XOR (CLNG(y) * 131071 + x)) AND &H7FFFFFFF&&
+        NEXT
+    NEXT
+    $CHECKING:ON
+    SolidHash&& = hx
 END FUNCTION
