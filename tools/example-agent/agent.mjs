@@ -299,7 +299,7 @@ function handleLine(line) {
     }
   } else if (cmd === "SCORE") {
     console.log(`[agent] score ${plain(`${parts[1]} - ${parts[2]}`)}`);
-  } else if (cmd === "RESULT" && (parts[1] === "arena" || parts[1] === "verdict")) {
+  } else if (cmd === "RESULT" && (parts[1] === "arena" || parts[1] === "verdict" || parts[1] === "ref" || parts[1] === "stop")) {
     console.log(`[agent] ${plain(line)}`);
   } else if (cmd === "BYE") {
     console.log(`[agent] server closed: ${plain(line)}`);

@@ -24,6 +24,8 @@ CONST FLOODLINES = 300, MAXFORFEIT = 3
 CONST MAXPART = 24, PARTTIME = 0.25#
 CONST MAXOUTBUF = 65536 ' per-slot outbox flush cap (well above 1300-crater snapshot)
 CONST ARENA_MAXTURNS = 30
+CONST REF_FLOOR = -1, REF_CEILING = -2
+CONST SEQ_STOP_THRESHOLD = 40.0#
 
 ' Slot roles. A new connection is PENDING until it asks for a role or its
 ' wait runs out, so a watcher never holds a seat even for one frame.
@@ -93,6 +95,11 @@ DIM SHARED arenaRoundTurns AS INTEGER, arenaTotalTurns AS LONG
 DIM SHARED saveBCount AS INTEGER
 DIM SHARED saveBX(1 TO 14) AS INTEGER, saveBW(1 TO 14) AS INTEGER, saveBH(1 TO 14) AS INTEGER
 DIM SHARED savePX(1 TO 2) AS INTEGER, savePY(1 TO 2) AS INTEGER, saveWind AS INTEGER
+DIM SHARED arenaStop AS INTEGER, refRows AS INTEGER
+DIM SHARED arenaStoppedEarly AS INTEGER, arenaPairsDone AS INTEGER
+DIM SHARED arenaLeg1Outcome AS INTEGER
+DIM SHARED seqPos(1 TO 3) AS DOUBLE, seqNeg(1 TO 3) AS DOUBLE
+DIM SHARED arenaSeqE AS DOUBLE
 
 DIM SHARED cliState AS INTEGER, cliSeat AS INTEGER, cliConn AS LONG
 DIM SHARED cliError AS STRING, cliBot AS INTEGER, cliTier AS INTEGER
@@ -116,6 +123,7 @@ keepAlive = 0: logPath = "": ansiMode = 0: seatWait = 3.0#: lobbyWait = 900.0#
 inMode = IN_KEYS: inPath = ""
 benchRounds = 10: benchT1 = 2: benchT2 = 3
 arenaPairs = 0: arenaAgentSeat = 1: arenaAiSeat = 2
+arenaStop = 0: refRows = 0
 matchSeed = (INT(TIMER * 100) MOD 89999) + 10000
 
 DIM i AS LONG, arg AS STRING, arenaVal AS LONG
@@ -173,6 +181,10 @@ DO WHILE i <= _COMMANDCOUNT
         IF NOT ParseIntStrict%(COMMAND$(i), arenaVal) THEN PRINT "Invalid --arena count": SYSTEM 2
         IF arenaVal < 1 OR arenaVal > 10000 THEN PRINT "Arena count must be 1..10000": SYSTEM 2
         arenaPairs = CINT(arenaVal)
+    ELSEIF arg = "--arena-stop" THEN
+        arenaStop = -1
+    ELSEIF arg = "--ref-rows" THEN
+        refRows = -1
     ELSEIF arg = "--tier" AND i < _COMMANDCOUNT THEN
         i = i + 1: botTier = VAL(COMMAND$(i))
     ELSEIF arg = "--turn-timeout" AND i < _COMMANDCOUNT THEN
@@ -213,6 +225,14 @@ IF arenaPairs > 0 THEN
         SYSTEM 2
     END IF
 END IF
+IF arenaStop AND arenaPairs = 0 THEN
+    PRINT "ERROR: --arena-stop requires --arena K"
+    SYSTEM 2
+END IF
+IF refRows AND arenaPairs = 0 AND mode <> "bench" THEN
+    PRINT "ERROR: --ref-rows requires --arena K or --bench"
+    SYSTEM 2
+END IF
 
 SELECT CASE mode
     CASE "test-policy"
@@ -241,12 +261,12 @@ RESUME NEXT
 SUB PrintUsage
     PRINT "qbarrage NETPLAY (protocol v1)"
     PRINT "Usage:"
-    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--arena K] [--seat-wait sec] [--lobby-wait sec] [--keep-alive] [--log file] [--lan|--internet]"
+    PRINT "  netplay --serve [port] [--seed N] [--vs-ai 1|2|3] [--arena K] [--arena-stop] [--ref-rows] [--seat-wait sec] [--lobby-wait sec] [--keep-alive] [--log file] [--lan|--internet]"
     PRINT "  netplay --join  host:port [--ansi|--amber] [--input file|--line-input]"
     PRINT "  netplay --watch host:port [--ansi|--amber] [--input file]"
     PRINT "  netplay --bot   host:port [--tier 1|2|3]"
     PRINT "  netplay --puzzle angle power [--seed N]"
-    PRINT "  netplay --bench [rounds] [--t1 1|2|3] [--t2 1|2|3] [--seed N]"
+    PRINT "  netplay --bench [rounds] [--t1 1|2|3] [--t2 1|2|3] [--seed N] [--ref-rows]"
     PRINT "  netplay --test-policy"
 END SUB
 
@@ -258,24 +278,23 @@ SUB RunArenaBench (rounds AS INTEGER, t1 AS INTEGER, t2 AS INTEGER)
     IF t1 > 3 THEN t1 = 3
     IF t2 < 1 THEN t2 = 1
     IF t2 > 3 THEN t2 = 3
-    DIM saved(0 TO SCRW - 1, 0 TO SCRH - 1) AS _BYTE
     DIM pair AS INTEGER, pairs AS INTEGER, leg AS INTEGER, won AS INTEGER
     DIM winA AS LONG, winB AS LONG, unfinished AS LONG, totalTurns AS LONG
-    DIM x AS INTEGER, y AS INTEGER
+    DIM skyPrng AS _INTEGER64, savedPrng AS _INTEGER64
     DIM score AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE
     pairs = (rounds + 1) \ 2
     SeedPrng matchSeed
+    skyPrng = prng
     FOR pair = 1 TO pairs
-        BuildSkyline
-        wind = RandRange%(-MAXWIND, MAXWIND)
-        FOR x = 0 TO SCRW - 1: FOR y = 0 TO SCRH - 1
-            saved(x, y) = sky(x, y)
-        NEXT y: NEXT x
+        savedPrng = prng
+        prng = skyPrng
+        OpeningSkyline
+        skyPrng = prng
+        IF pair = 1 THEN prng = skyPrng ELSE prng = savedPrng
+        SaveArenaSkyline
         FOR leg = 0 TO 1
             IF leg THEN
-                FOR x = 0 TO SCRW - 1: FOR y = 0 TO SCRH - 1
-                    sky(x, y) = saved(x, y)
-                NEXT y: NEXT x
+                RestoreArenaSkyline
                 won = BenchRound%(t2, t1, 2 - pair MOD 2, totalTurns)
                 IF won > 0 THEN won = 3 - won
             ELSE
@@ -301,19 +320,68 @@ SUB RunArenaBench (rounds AS INTEGER, t1 AS INTEGER, t2 AS INTEGER)
     END IF
     totalTurns = (totalTurns * 10) \ (2 * pairs)
     PRINT "AVG TURNS/ROUND=" + NumS$(totalTurns \ 10) + "." + NumS$(totalTurns MOD 10)
+    IF refRows THEN
+        DIM rw AS LONG, rl AS LONG, ru AS LONG
+        DIM rRate AS DOUBLE, rLo AS DOUBLE, rHi AS DOUBLE
+        DIM rMeth AS STRING, rVerd AS STRING
+        RunRefBench pairs, REF_FLOOR, t2, rw, rl, ru, rRate, rLo, rHi, rMeth, rVerd
+        PRINT "REF FLOOR(55-DEG) WINS=" + NumS$(rw) + "  B(T" + NumS$(t2) + ") WINS=" + NumS$(rl) + "  UNFINISHED=" + NumS$(ru) + "  SCORE=" + Pct$(rRate) + "  95% INTERVAL=" + Pct$(rLo) + " TO " + Pct$(rHi) + " (" + rMeth + ")"
+        RunRefBench pairs, REF_CEILING, t2, rw, rl, ru, rRate, rLo, rHi, rMeth, rVerd
+        PRINT "REF CEILING(EXACT) WINS=" + NumS$(rw) + "  B(T" + NumS$(t2) + ") WINS=" + NumS$(rl) + "  UNFINISHED=" + NumS$(ru) + "  SCORE=" + Pct$(rRate) + "  95% INTERVAL=" + Pct$(rLo) + " TO " + Pct$(rHi) + " (" + rMeth + ")"
+    END IF
     PRINT "BENCHMARK COMPLETE"
+END SUB
+
+SUB RunRefBench (pairs AS INTEGER, refKind AS INTEGER, oppTier AS INTEGER, outW AS LONG, outL AS LONG, outU AS LONG, outRate AS DOUBLE, outLo AS DOUBLE, outHi AS DOUBLE, outMethod AS STRING, outVerdict AS STRING)
+    ' Evaluates a benchmark reference row (floor or exact-solver ceiling) on
+    ' the exact same paired skyline/wind sequence as --arena and --bench.
+    DIM pair AS INTEGER, leg AS INTEGER, won AS INTEGER, turns AS LONG
+    DIM skyPrng AS _INTEGER64, savedPrng AS _INTEGER64
+    outW = 0: outL = 0: outU = 0: turns = 0
+    SeedPrng matchSeed
+    skyPrng = prng
+    FOR pair = 1 TO pairs
+        savedPrng = prng
+        prng = skyPrng
+        OpeningSkyline
+        skyPrng = prng
+        IF pair = 1 THEN prng = skyPrng ELSE prng = savedPrng
+        SaveArenaSkyline
+        FOR leg = 0 TO 1
+            IF leg THEN
+                RestoreArenaSkyline
+                won = BenchRound%(oppTier, refKind, 2 - pair MOD 2, turns)
+                IF won > 0 THEN won = 3 - won
+            ELSE
+                won = BenchRound%(refKind, oppTier, 2 - pair MOD 2, turns)
+            END IF
+            IF won = 1 THEN outW = outW + 1
+            IF won = 2 THEN outL = outL + 1
+            IF won = 0 THEN outU = outU + 1
+        NEXT leg
+    NEXT pair
+    ArenaScoreInterval outW, outL, outRate, outLo, outHi, outMethod, outVerdict
 END SUB
 
 FUNCTION BenchRound% (tierL AS INTEGER, tierR AS INTEGER, first AS INTEGER, totalTurns AS LONG)
     ' One round without sockets: the winning rooftop, or 0 after 30 throws.
     DIM turnIdx AS INTEGER, seat AS INTEGER, tier AS INTEGER, thrown(1 TO 2) AS INTEGER
+    DIM lastAng(1 TO 2) AS INTEGER
     DIM ang AS INTEGER, pwr AS INTEGER, ix AS INTEGER, iy AS INTEGER
     DIM whatS AS STRING, hitP AS INTEGER
+    lastAng(1) = -1: lastAng(2) = -1
     seat = first
     FOR turnIdx = 1 TO ARENA_MAXTURNS
         totalTurns = totalTurns + 1
         IF seat = 1 THEN tier = tierL ELSE tier = tierR
-        ComputeAiForSeat seat, tier, thrown(seat), ang, pwr
+        IF tier = REF_FLOOR THEN
+            ComputeFloorMove seat, ang, pwr
+        ELSEIF tier = REF_CEILING THEN
+            ComputeCeilingMove seat, thrown(seat), lastAng(seat), ang, pwr
+        ELSE
+            ComputeAiForSeat seat, tier, thrown(seat), ang, pwr
+        END IF
+        lastAng(seat) = ang
         thrown(seat) = thrown(seat) + 1
         SimThrow seat, ang, pwr, ix, iy, whatS, hitP
         IF whatS <> "OFF" THEN CarveCrater ix, iy, CRATER_R
@@ -340,6 +408,43 @@ FUNCTION Pct$ (v AS DOUBLE)
     tenths = INT(v * 1000.0# + 0.5#)
     Pct$ = NumS$(tenths \ 10) + "." + NumS$(tenths MOD 10) + "%"
 END FUNCTION
+
+FUNCTION EValS$ (v AS DOUBLE)
+    DIM capped AS DOUBLE, tenths AS LONG
+    capped = v
+    IF capped < 0.0# THEN capped = 0.0#
+    IF capped > 999999.0# THEN capped = 999999.0#
+    tenths = INT(capped * 10.0# + 0.5#)
+    EValS$ = NumS$(tenths \ 10) + "." + NumS$(tenths MOD 10)
+END FUNCTION
+
+SUB ResetArenaSeq
+    DIM j AS INTEGER
+    FOR j = 1 TO 3
+        seqPos(j) = 1.0#: seqNeg(j) = 1.0#
+    NEXT j
+    arenaSeqE = 1.0#
+    arenaStoppedEarly = 0
+    arenaPairsDone = 0
+    arenaLeg1Outcome = 0
+END SUB
+
+SUB UpdateSeqE (pairDiff AS DOUBLE, sPos() AS DOUBLE, sNeg() AS DOUBLE, ePos AS DOUBLE, eNeg AS DOUBLE)
+    ' Anytime-valid paired betting e-process (Ville's inequality).
+    ' pairDiff in {-1, -0.5, 0, +0.5, +1} is symmetric around 0 under equal
+    ' opponents because rooftops and first-thrower order are swapped.
+    DIM lam(1 TO 3) AS DOUBLE, j AS INTEGER
+    lam(1) = 0.25#: lam(2) = 0.5#: lam(3) = 0.75#
+    ePos = 0.0#: eNeg = 0.0#
+    FOR j = 1 TO 3
+        sPos(j) = sPos(j) * (1.0# + lam(j) * pairDiff)
+        sNeg(j) = sNeg(j) * (1.0# - lam(j) * pairDiff)
+        ePos = ePos + sPos(j)
+        eNeg = eNeg + sNeg(j)
+    NEXT j
+    ePos = ePos / 3.0#
+    eNeg = eNeg / 3.0#
+END SUB
 
 SUB ArenaScoreInterval (wins AS LONG, losses AS LONG, rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE, ciMethod AS STRING, verdict AS STRING)
     ' Paired TCP arena interval using one skyline (two rounds) as the unit.
@@ -501,6 +606,42 @@ FUNCTION RunPolicySelfTest% ()
     FOR k = 71 TO 83
         IF ConsoleKey$(k, 0) <> "" THEN ok = 0
     NEXT k
+    ' Arena interval math (boundary Clopper-Pearson + interior Wilson)
+    DIM r AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE, meth AS STRING, verd AS STRING
+    ArenaScoreInterval 0, 20, r, lo, hi, meth, verd
+    IF meth <> "clopper_pearson_upper95" OR verd <> "B_stronger" OR lo <> 0.0# OR hi >= 0.5# THEN ok = 0
+    ArenaScoreInterval 20, 0, r, lo, hi, meth, verd
+    IF meth <> "clopper_pearson_upper95" OR verd <> "A_stronger" OR hi <> 1.0# OR lo <= 0.5# THEN ok = 0
+    ArenaScoreInterval 10, 10, r, lo, hi, meth, verd
+    IF meth <> "wilson95" OR verd <> "inconclusive" OR lo >= 0.5# OR hi <= 0.5# THEN ok = 0
+    ArenaScoreInterval 0, 0, r, lo, hi, meth, verd
+    IF meth <> "wilson95" OR verd <> "inconclusive" THEN ok = 0
+    ' Sequential paired e-process (never stops before 9 sweeps; stops on 9th; stays low on balanced)
+    DIM sp(1 TO 3) AS DOUBLE, sn(1 TO 3) AS DOUBLE, ep AS DOUBLE, en AS DOUBLE
+    sp(1) = 1.0#: sp(2) = 1.0#: sp(3) = 1.0#
+    sn(1) = 1.0#: sn(2) = 1.0#: sn(3) = 1.0#
+    FOR k = 1 TO 8
+        UpdateSeqE 1.0#, sp(), sn(), ep, en
+    NEXT k
+    IF ep >= SEQ_STOP_THRESHOLD THEN ok = 0
+    UpdateSeqE 1.0#, sp(), sn(), ep, en
+    IF ep < SEQ_STOP_THRESHOLD OR en >= 0.1# THEN ok = 0
+    sp(1) = 1.0#: sp(2) = 1.0#: sp(3) = 1.0#
+    sn(1) = 1.0#: sn(2) = 1.0#: sn(3) = 1.0#
+    FOR k = 1 TO 20
+        IF (k MOD 2) = 1 THEN UpdateSeqE 1.0#, sp(), sn(), ep, en ELSE UpdateSeqE -1.0#, sp(), sn(), ep, en
+        IF ep >= SEQ_STOP_THRESHOLD OR en >= SEQ_STOP_THRESHOLD THEN ok = 0
+    NEXT k
+    ' Floor and ceiling reference solvers on known solvable opening (seed 1023)
+    DIM fA AS INTEGER, fP AS INTEGER, cA AS INTEGER, cP AS INTEGER
+    DIM cIx AS INTEGER, cIy AS INTEGER, cWhat AS STRING, cHit AS INTEGER
+    SeedPrng 1023
+    OpeningSkyline
+    ComputeFloorMove 1, fA, fP
+    IF fA <> 55 OR fP < 10 OR fP > 100 THEN ok = 0
+    ComputeCeilingMove 1, 0, -1, cA, cP
+    SimThrow 1, cA, cP, cIx, cIy, cWhat, cHit
+    IF cHit <> 2 THEN ok = 0
     IF ok THEN
         PRINT "NETPLAY POLICY SELFTEST PASS"
     ELSE
@@ -726,6 +867,94 @@ SUB ComputeAiForSeat (seat AS INTEGER, tier AS INTEGER, turnNo AS INTEGER, outA 
     IF outA > 89 THEN outA = 89
     IF outP < 1 THEN outP = 1
     IF outP > 100 THEN outP = 100
+END SUB
+
+SUB ComputeFloorMove (seat AS INTEGER, outA AS INTEGER, outP AS INTEGER)
+    ' Benchmark floor reference row: always-55-degrees fallback thrower.
+    DIM s AS DOUBLE, opp AS INTEGER
+    DIM x0 AS DOUBLE, y0 AS DOUBLE, xt AS DOUBLE, yt AS DOUBLE, fb AS DOUBLE
+    opp = 3 - seat
+    IF seat = 1 THEN s = 1.0# ELSE s = -1.0#
+    x0 = pX(seat) + s * LAUNCH_DX: y0 = pY(seat) + LAUNCH_DY
+    xt = pX(opp) + SPLASH_DX: yt = pY(opp) + SPLASH_DY
+    fb = SolvePower#(x0, y0, xt, yt, s, wind, 55.0#)
+    outA = 55
+    IF fb > 0.0# THEN outP = INT(fb + 0.5#) ELSE outP = 65
+    IF outP < 10 THEN outP = 10
+    IF outP > 100 THEN outP = 100
+END SUB
+
+SUB ComputeCeilingMove (seat AS INTEGER, turnNo AS INTEGER, lastA AS INTEGER, outA AS INTEGER, outP AS INTEGER)
+    ' Benchmark ceiling reference row (not an AI tier): exact SimThrow search
+    ' over every legal integer (angle, power) pair, hitting first try whenever
+    ' any legal hit exists, and digging the closest safe on-arc crater when blocked.
+    DIM s AS DOUBLE, opp AS INTEGER
+    DIM x0 AS DOUBLE, y0 AS DOUBLE, xt AS DOUBLE, yt AS DOUBLE
+    DIM a AS INTEGER, p AS INTEGER, pMid AS INTEGER, dp AS INTEGER, pTry AS INTEGER
+    DIM ix AS INTEGER, iy AS INTEGER, whatS AS STRING, hitP AS INTEGER
+    DIM solved AS DOUBLE, dx AS LONG, dy AS LONG, dist2 AS LONG, rank AS DOUBLE
+    DIM bestRank AS DOUBLE, bestA AS INTEGER, bestP AS INTEGER, hasDig AS INTEGER
+    opp = 3 - seat
+    IF seat = 1 THEN s = 1.0# ELSE s = -1.0#
+    x0 = pX(seat) + s * LAUNCH_DX: y0 = pY(seat) + LAUNCH_DY
+    xt = pX(opp) + SPLASH_DX: yt = pY(opp) + SPLASH_DY
+
+    ' Fast pass: check SolvePower# neighborhood for an exact hit and rank on-arc
+    ' crater-digging throws (aimed at the target) in case every arc is blocked.
+    bestRank = 1E15: hasDig = 0: bestA = 55: bestP = 100
+    FOR a = 10 TO 86
+        solved = SolvePower#(x0, y0, xt, yt, s, wind, a)
+        IF solved > 0.0# THEN
+            pMid = INT(solved + 0.5#)
+            IF pMid < 1 THEN pMid = 1
+            IF pMid > 100 THEN pMid = 100
+        ELSE
+            pMid = 100
+        END IF
+        SimThrow seat, a, pMid, ix, iy, whatS, hitP
+        IF hitP = opp THEN outA = a: outP = pMid: EXIT SUB
+        IF hitP = 0 AND whatS = "SKY" AND a <> lastA THEN
+            dx = ix - INT(xt + 0.5#): dy = iy - INT(yt + 0.5#)
+            dist2 = dx * dx + dy * dy
+            rank = dist2
+            IF NOT (solved > 0.0# AND solved <= 100.0#) THEN rank = rank + 1000000.0#
+            IF rank < bestRank THEN
+                bestRank = rank: bestA = a: bestP = pMid: hasDig = -1
+            END IF
+        END IF
+        IF solved >= 1.0# AND solved <= 100.0# THEN
+            FOR dp = 1 TO 2
+                pTry = pMid + dp
+                IF pTry <= 100 THEN
+                    SimThrow seat, a, pTry, ix, iy, whatS, hitP
+                    IF hitP = opp THEN outA = a: outP = pTry: EXIT SUB
+                END IF
+                pTry = pMid - dp
+                IF pTry >= 1 THEN
+                    SimThrow seat, a, pTry, ix, iy, whatS, hitP
+                    IF hitP = opp THEN outA = a: outP = pTry: EXIT SUB
+                END IF
+            NEXT dp
+        END IF
+    NEXT a
+
+    ' Exhaustive pass: check every legal integer (0..90, 1..100) with SimThrow
+    FOR a = 0 TO 90
+        FOR p = 1 TO 100
+            SimThrow seat, a, p, ix, iy, whatS, hitP
+            IF hitP = opp THEN outA = a: outP = p: EXIT SUB
+        NEXT p
+    NEXT a
+
+    IF hasDig THEN
+        outA = bestA: outP = bestP
+    ELSE
+        outA = 30 + (turnNo * 13) MOD 53
+        IF outA = lastA THEN
+            IF outA = 82 THEN outA = 30 ELSE outA = outA + 1
+        END IF
+        outP = 100
+    END IF
 END SUB
 
 ' --- SERVER TRANSPORT HELPERS ---
@@ -1084,15 +1313,15 @@ SUB StartArenaRound
 END SUB
 
 SUB FinishArenaRound (winSeat AS INTEGER, reason AS STRING)
-    DIM winTag AS STRING, resLine AS STRING
+    DIM winTag AS STRING, resLine AS STRING, outcome AS INTEGER
     IF winSeat = 0 THEN
-        winTag = "DRAW"
+        winTag = "DRAW": outcome = 0
         arenaUnfinished = arenaUnfinished + 1
     ELSEIF winSeat = arenaAgentSeat THEN
-        winTag = "A"
+        winTag = "A": outcome = 1
         arenaWins = arenaWins + 1
     ELSE
-        winTag = "B"
+        winTag = "B": outcome = -1
         arenaLosses = arenaLosses + 1
     END IF
     IF winSeat > 0 THEN
@@ -1103,16 +1332,52 @@ SUB FinishArenaRound (winSeat AS INTEGER, reason AS STRING)
     resLine = "RESULT round " + NumS$(roundNum) + " pair " + NumS$(arenaPair) + " leg " + NumS$(arenaLeg) + " agent_seat " + NumS$(arenaAgentSeat) + " winner " + winTag + " reason " + reason
     Broadcast resLine
     AppendLog resLine
-    IF arenaPair >= arenaPairs AND arenaLeg = 2 THEN
-        DIM rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE
-        DIM ciMethod AS STRING, verdict AS STRING
-        DIM sumLine AS STRING, verdLine AS STRING
+
+    DIM rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE
+    DIM ciMethod AS STRING, verdict AS STRING
+    IF arenaLeg = 1 THEN
+        arenaLeg1Outcome = outcome
+    ELSE
+        arenaPairsDone = arenaPair
+        DIM pairDiff AS DOUBLE, ePos AS DOUBLE, eNeg AS DOUBLE
+        pairDiff = (arenaLeg1Outcome + outcome) / 2.0#
+        UpdateSeqE pairDiff, seqPos(), seqNeg(), ePos, eNeg
+        IF arenaStop AND arenaPair < arenaPairs THEN
+            ArenaScoreInterval arenaWins, arenaLosses, rate, lo, hi, ciMethod, verdict
+            IF ePos >= SEQ_STOP_THRESHOLD AND verdict = "A_stronger" THEN
+                arenaStoppedEarly = -1: arenaSeqE = ePos
+            ELSEIF eNeg >= SEQ_STOP_THRESHOLD AND verdict = "B_stronger" THEN
+                arenaStoppedEarly = -1: arenaSeqE = eNeg
+            END IF
+        END IF
+    END IF
+
+    IF (arenaPair >= arenaPairs AND arenaLeg = 2) OR arenaStoppedEarly THEN
+        DIM sumLine AS STRING, verdLine AS STRING, stopLine AS STRING
+        DIM totalRounds AS LONG
+        totalRounds = 2 * arenaPairsDone
         ArenaScoreInterval arenaWins, arenaLosses, rate, lo, hi, ciMethod, verdict
-        sumLine = "RESULT arena wins " + NumS$(arenaWins) + " losses " + NumS$(arenaLosses) + " unfinished " + NumS$(arenaUnfinished) + " total " + NumS$(2 * arenaPairs) + " rate " + Pct$(rate) + " ci " + Pct$(lo) + " " + Pct$(hi)
+        sumLine = "RESULT arena wins " + NumS$(arenaWins) + " losses " + NumS$(arenaLosses) + " unfinished " + NumS$(arenaUnfinished) + " total " + NumS$(totalRounds) + " rate " + Pct$(rate) + " ci " + Pct$(lo) + " " + Pct$(hi)
         verdLine = "RESULT verdict " + verdict + " ci_method " + ciMethod
         Broadcast sumLine: AppendLog sumLine
         Broadcast verdLine: AppendLog verdLine
-        PrintArenaSummary rate, lo, hi, ciMethod, verdict
+        IF arenaStoppedEarly THEN
+            stopLine = "RESULT stop pairs " + NumS$(arenaPairsDone) + " max " + NumS$(arenaPairs) + " evalue " + EValS$(arenaSeqE)
+            Broadcast stopLine: AppendLog stopLine
+        END IF
+        DIM fw AS LONG, fl AS LONG, fu AS LONG, cw AS LONG, cl AS LONG, cu AS LONG
+        DIM fRate AS DOUBLE, fLo AS DOUBLE, fHi AS DOUBLE, fMeth AS STRING, fVerd AS STRING
+        DIM cRate AS DOUBLE, cLo AS DOUBLE, cHi AS DOUBLE, cMeth AS STRING, cVerd AS STRING
+        IF refRows THEN
+            DIM refLine AS STRING
+            RunRefBench arenaPairsDone, REF_FLOOR, vsAiTier, fw, fl, fu, fRate, fLo, fHi, fMeth, fVerd
+            refLine = "RESULT ref floor wins " + NumS$(fw) + " losses " + NumS$(fl) + " unfinished " + NumS$(fu) + " total " + NumS$(totalRounds) + " rate " + Pct$(fRate) + " ci " + Pct$(fLo) + " " + Pct$(fHi)
+            Broadcast refLine: AppendLog refLine
+            RunRefBench arenaPairsDone, REF_CEILING, vsAiTier, cw, cl, cu, cRate, cLo, cHi, cMeth, cVerd
+            refLine = "RESULT ref ceiling wins " + NumS$(cw) + " losses " + NumS$(cl) + " unfinished " + NumS$(cu) + " total " + NumS$(totalRounds) + " rate " + Pct$(cRate) + " ci " + Pct$(cLo) + " " + Pct$(cHi)
+            Broadcast refLine: AppendLog refLine
+        END IF
+        PrintArenaSummary rate, lo, hi, ciMethod, verdict, fw, fl, fu, fRate, fLo, fHi, fMeth, cw, cl, cu, cRate, cLo, cHi, cMeth
         Broadcast "BYE match complete"
         matchActive = 0
         matchDone = -1
@@ -1121,10 +1386,14 @@ SUB FinishArenaRound (winSeat AS INTEGER, reason AS STRING)
     END IF
 END SUB
 
-SUB PrintArenaSummary (rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE, ciMethod AS STRING, verdict AS STRING)
-    DIM avgTenths AS LONG
+SUB PrintArenaSummary (rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE, ciMethod AS STRING, verdict AS STRING, fw AS LONG, fl AS LONG, fu AS LONG, fRate AS DOUBLE, fLo AS DOUBLE, fHi AS DOUBLE, fMeth AS STRING, cw AS LONG, cl AS LONG, cu AS LONG, cRate AS DOUBLE, cLo AS DOUBLE, cHi AS DOUBLE, cMeth AS STRING)
+    DIM avgTenths AS LONG, totalRounds AS LONG
+    totalRounds = 2 * arenaPairsDone
     PRINT "=== QBARRAGE TCP ARENA (SEED=" + NumS$(matchSeed) + ") ==="
-    PRINT "ROUNDS=" + NumS$(2 * arenaPairs) + "  SKYLINES=" + NumS$(arenaPairs) + "  (each played twice, rooftops swapped)"
+    PRINT "ROUNDS=" + NumS$(totalRounds) + "  SKYLINES=" + NumS$(arenaPairsDone) + "  (each played twice, rooftops swapped)"
+    IF arenaStoppedEarly THEN
+        PRINT "EARLY STOP: paired e-process reached " + EValS$(arenaSeqE) + " at " + NumS$(arenaPairsDone) + "/" + NumS$(arenaPairs) + " pairs"
+    END IF
     PRINT "A(" + arenaAgentName + ") WINS=" + NumS$(arenaWins) + "  B(T" + NumS$(vsAiTier) + ") WINS=" + NumS$(arenaLosses) + "  UNFINISHED=" + NumS$(arenaUnfinished)
     PRINT "A SCORE=" + Pct$(rate) + "  95% INTERVAL=" + Pct$(lo) + " TO " + Pct$(hi) + " (" + ciMethod + ")"
     IF verdict = "A_stronger" THEN
@@ -1134,7 +1403,11 @@ SUB PrintArenaSummary (rate AS DOUBLE, lo AS DOUBLE, hi AS DOUBLE, ciMethod AS S
     ELSE
         PRINT "VERDICT: too close to call, try more rounds"
     END IF
-    avgTenths = (arenaTotalTurns * 10) \ (2 * arenaPairs)
+    IF refRows THEN
+        PRINT "REF FLOOR(55-DEG) WINS=" + NumS$(fw) + "  B(T" + NumS$(vsAiTier) + ") WINS=" + NumS$(fl) + "  UNFINISHED=" + NumS$(fu) + "  SCORE=" + Pct$(fRate) + "  95% INTERVAL=" + Pct$(fLo) + " TO " + Pct$(fHi) + " (" + fMeth + ")"
+        PRINT "REF CEILING(EXACT) WINS=" + NumS$(cw) + "  B(T" + NumS$(vsAiTier) + ") WINS=" + NumS$(cl) + "  UNFINISHED=" + NumS$(cu) + "  SCORE=" + Pct$(cRate) + "  95% INTERVAL=" + Pct$(cLo) + " TO " + Pct$(cHi) + " (" + cMeth + ")"
+    END IF
+    avgTenths = (arenaTotalTurns * 10) \ totalRounds
     PRINT "AVG TURNS/ROUND=" + NumS$(avgTenths \ 10) + "." + NumS$(avgTenths MOD 10)
     PRINT "ARENA COMPLETE"
 END SUB
@@ -1454,6 +1727,7 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
     arenaSkyPrng = prng
     arenaPair = 0: arenaLeg = 0: arenaAgentSeat = 1: arenaAiSeat = 2: arenaAgentSlot = 0
     arenaWins = 0: arenaLosses = 0: arenaUnfinished = 0: arenaTotalTurns = 0: arenaRoundTurns = 0
+    ResetArenaSeq
     arenaAgentName = "SYSOP-1"
     pName(1) = "SYSOP-1": pName(2) = "SYSOP-2"
     IF vsAiTier > 0 THEN pName(2) = "BOT-T" + _TRIM$(STR$(vsAiTier))
@@ -1583,6 +1857,7 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
                 arenaSkyPrng = prng
                 arenaPair = 0: arenaLeg = 0: arenaAgentSeat = 1: arenaAiSeat = 2: arenaAgentSlot = 0
                 arenaWins = 0: arenaLosses = 0: arenaUnfinished = 0: arenaTotalTurns = 0: arenaRoundTurns = 0
+                ResetArenaSeq
                 arenaAgentName = "SYSOP-1"
                 pScore(1) = 0: pScore(2) = 0
                 pName(1) = "SYSOP-1": pName(2) = "SYSOP-2"
