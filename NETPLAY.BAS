@@ -77,6 +77,7 @@ DIM SHARED slotSince(1 TO MAXSLOTS) AS DOUBLE
 DIM SHARED slotLnSec(1 TO MAXSLOTS) AS LONG, slotLnCnt(1 TO MAXSLOTS) AS INTEGER
 DIM SHARED idleTurns(1 TO 2) AS INTEGER, lobbyWait AS DOUBLE
 DIM SHARED slotRest(1 TO MAXSLOTS) AS STRING ' received, not yet handled
+DIM SHARED slotOut(1 TO MAXSLOTS) AS STRING ' queued outgoing lines, flushed per tick
 DIM SHARED partH(1 TO MAXPART) AS LONG, partT(1 TO MAXPART) AS DOUBLE
 DIM SHARED logErr AS INTEGER ' set by the LogTrouble trap
 DIM SHARED seatWait AS DOUBLE
@@ -661,9 +662,27 @@ END SUB
 SUB SendLine (slot AS INTEGER, lineText AS STRING)
     IF slotH(slot) = 0 THEN EXIT SUB
     IF _CONNECTED(slotH(slot)) = 0 THEN EXIT SUB
-    DIM payload AS STRING
-    payload = lineText + CHR$(10)
-    PUT #slotH(slot), , payload
+    slotOut(slot) = slotOut(slot) + lineText + CHR$(10)
+END SUB
+
+SUB FlushSlot (slot AS INTEGER)
+    IF slotH(slot) = 0 OR LEN(slotOut(slot)) = 0 THEN
+        slotOut(slot) = ""
+        EXIT SUB
+    END IF
+    IF _CONNECTED(slotH(slot)) <> 0 THEN
+        DIM payload AS STRING
+        payload = slotOut(slot)
+        PUT #slotH(slot), , payload
+    END IF
+    slotOut(slot) = ""
+END SUB
+
+SUB FlushAll ()
+    DIM k AS INTEGER
+    FOR k = 1 TO MAXSLOTS
+        IF LEN(slotOut(k)) > 0 THEN FlushSlot k
+    NEXT k
 END SUB
 
 SUB Broadcast (lineText AS STRING)
@@ -689,6 +708,7 @@ SUB CloseSlot (slot AS INTEGER)
     slotCmdCnt(slot) = 0
     slotLnSec(slot) = 0: slotLnCnt(slot) = 0
     slotRest(slot) = ""
+    slotOut(slot) = ""
 END SUB
 
 SUB PartWith (h AS LONG, last AS INTEGER)
@@ -706,6 +726,7 @@ SUB PartWith (h AS LONG, last AS INTEGER)
 END SUB
 
 SUB PartSlot (slot AS INTEGER)
+    FlushSlot slot
     IF slotH(slot) <> 0 THEN PartWith slotH(slot), MAXPART: slotH(slot) = 0
     CloseSlot slot
 END SUB
@@ -1337,10 +1358,12 @@ SUB RunServer (portNum AS LONG, policy AS INTEGER)
                 roundNum = 0: matchActive = 0: matchDone = 0
                 PRINT "[keep-alive] ready for next match (SEED=" + _TRIM$(STR$(matchSeed)) + ")"
             ELSE
+                FlushAll
                 EXIT DO
             END IF
         END IF
 
+        FlushAll
         leaving = StillParting%
         _LIMIT 60
     LOOP

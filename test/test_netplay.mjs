@@ -892,6 +892,14 @@ async function testTurnGap() {
     assert.equal(live.throws.at(-1).end, "match");
     assert.ok(live.throws.some((t) => t.end === "round"));
     assert.ok(live.throws.every((t) => t.gapMs >= 0 && t.shotEvent <= t.endEvent));
+    assert.ok(
+      live.throws.every((t) => t.shotEvent === t.endEvent),
+      `throw records split across TCP data events: ${JSON.stringify(live)}`
+    );
+    assert.ok(
+      live.events <= live.throws.length + 4,
+      `expected at most one TCP data event per tick (<= ${live.throws.length + 4}), got ${live.events}: ${JSON.stringify(live)}`
+    );
     console.log("[ok] loopback spectator timing", JSON.stringify(live));
   });
 }
