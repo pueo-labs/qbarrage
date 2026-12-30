@@ -27,6 +27,27 @@ function check(cond, label) {
   if (!cond) throw new Error(label);
 }
 
+// Bind to port 0 so the OS picks a free port, then release it for the server.
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+function waitForExit(proc, ms = 5000) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+  return Promise.race([
+    new Promise((resolve) => proc.once("exit", resolve)),
+    sleep(ms),
+  ]);
+}
+
 class LineClient {
   constructor(port) {
     this.port = port;
@@ -108,19 +129,51 @@ class LineClient {
   }
 }
 
-async function startServer(args) {
-  const proc = spawn(NETPLAY, args, { stdio: ["ignore", "pipe", "pipe"] });
-  let out = "";
-  proc.stdout.on("data", (d) => (out += d.toString()));
-  proc.stderr.on("data", (d) => (out += d.toString()));
-  const deadline = Date.now() + 15000;
-  while (Date.now() < deadline) {
-    if (out.includes("LISTENING ON PORT")) return { proc, getOut: () => out };
-    if (proc.exitCode !== null) throw new Error(`Server exited early (${proc.exitCode}): ${out}`);
-    await sleep(50);
+async function startServer(extraArgs = []) {
+  let port = await freePort();
+  let retried = false;
+  for (;;) {
+    const args = ["--serve", String(port), ...extraArgs];
+    const proc = spawn(NETPLAY, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    proc.stdout.on("data", (d) => (out += d.toString()));
+    proc.stderr.on("data", (d) => (out += d.toString()));
+    const deadline = Date.now() + 15000;
+    let outcome = "timeout";
+    while (Date.now() < deadline) {
+      if (out.includes("LISTENING ON PORT")) {
+        return { proc, port, getOut: () => out };
+      }
+      if (proc.exitCode !== null || proc.signalCode !== null) {
+        outcome = "exit";
+        break;
+      }
+      await sleep(50);
+    }
+    if (outcome === "timeout") {
+      const beforeExit = proc.exitCode;
+      const beforeSignal = proc.signalCode;
+      const captured = out;
+      proc.kill();
+      await waitForExit(proc);
+      throw new Error(
+        `Server did not start listening in time ` +
+        `(beforeKill exit=${beforeExit} signal=${beforeSignal}; ` +
+        `afterKill exit=${proc.exitCode} signal=${proc.signalCode}; ` +
+        `args=${args.join(" ")}): ${captured.length ? captured : "(no output)"}`
+      );
+    }
+    if (!retried && out.includes("failed to open TCP host")) {
+      console.log(`[info] port ${port} was not free; picking another free port once`);
+      retried = true;
+      port = await freePort();
+      continue;
+    }
+    throw new Error(
+      `Server exited early (exit=${proc.exitCode} signal=${proc.signalCode}; ` +
+      `args=${args.join(" ")}): ${out.length ? out : "(no output)"}`
+    );
   }
-  proc.kill();
-  throw new Error(`Server did not start listening in time (${args.join(" ")}): ${out}`);
 }
 
 async function testPolicy() {
@@ -138,8 +191,8 @@ async function testLoopbackPolicyLive() {
     .flat()
     .find((i) => i.family === "IPv4" && !i.internal && !i.address.startsWith("169.254."))?.address;
   if (!addr) throw new Error("no non-loopback IPv4 address: cannot check the accept policy");
-  const port = 41995;
-  const srv = await startServer(["--serve", String(port), "--seed", "5"]);
+  const srv = await startServer(["--seed", "5"]);
+  const port = srv.port;
   try {
     const got = await new Promise((resolve, reject) => {
       let bytes = 0;
@@ -164,12 +217,13 @@ async function testLoopbackPolicyLive() {
     console.log("[ok] live non-loopback peer closed before HELLO; loopback peer still served");
   } finally {
     srv.proc.kill();
+    await waitForExit(srv.proc);
   }
 }
 
 async function testProtocolAndFuzz() {
-  const port = 41992;
-  const srv = await startServer(["--serve", String(port), "--seed", "4242", "--win-score", "1"]);
+  const srv = await startServer(["--seed", "4242", "--win-score", "1"]);
+  const port = srv.port;
   const c1 = new LineClient(port);
   const c2 = new LineClient(port);
   const spec = new LineClient(port);
@@ -277,6 +331,7 @@ async function testProtocolAndFuzz() {
     c2.close();
     spec.close();
     srv.proc.kill();
+    await waitForExit(srv.proc);
   }
 }
 
@@ -307,8 +362,8 @@ async function mapOf(client) {
 }
 
 async function testWatchersNeverPlay() {
-  const port = 41996;
-  const srv = await startServer(["--serve", String(port), "--seed", "4242", "--vs-ai", "1", "--win-score", "2", "--seat-wait", "1"]);
+  const srv = await startServer(["--seed", "4242", "--vs-ai", "1", "--win-score", "2", "--seat-wait", "1"]);
+  const port = srv.port;
   const early = new LineClient(port), player = new LineClient(port), late = new LineClient(port);
   try {
     // A watcher alone, for longer than the seat wait, starts nothing
@@ -374,12 +429,13 @@ async function testWatchersNeverPlay() {
   } finally {
     [early, player, late].forEach((c) => c.close());
     srv.proc.kill();
+    await waitForExit(srv.proc);
   }
 }
 
 async function testSeatsStayReserved() {
-  const port = 41997;
-  const srv = await startServer(["--serve", String(port), "--seed", "9", "--seat-wait", "30"]);
+  const srv = await startServer(["--seed", "9", "--seat-wait", "30"]);
+  const port = srv.port;
   const all = [];
   const join = async (cmd) => {
     const c = new LineClient(port);
@@ -400,12 +456,13 @@ async function testSeatsStayReserved() {
   } finally {
     all.forEach((c) => c.close());
     srv.proc.kill();
+    await waitForExit(srv.proc);
   }
 }
 
 async function testRealBotVsTelnetMatch() {
-  const port = 41993;
-  const srv = await startServer(["--serve", String(port), "--seed", "777", "--win-score", "1"]);
+  const srv = await startServer(["--seed", "777", "--win-score", "1"]);
+  const port = srv.port;
   const human = new LineClient(port);
   let botProc = null;
   try {
@@ -442,8 +499,12 @@ async function testRealBotVsTelnetMatch() {
     console.log(`[ok] full TCP match (telnet client vs BASIC --bot client) completed cleanly in ${turns} player turns`);
   } finally {
     human.close();
-    if (botProc) botProc.kill();
+    if (botProc) {
+      botProc.kill();
+      await waitForExit(botProc);
+    }
     srv.proc.kill();
+    await waitForExit(srv.proc);
   }
 }
 
@@ -470,14 +531,14 @@ async function testExampleAgentVsServerAiAndKeepAlive() {
   const seeds = [1337, 18939, 43899, 65999, 59317, 21526];
   const matches = seeds.length;
   const passes = (wins) => wins >= 4;
-  async function series(port, control) {
-    const file = path.join(logDir, `${port}.log`);
+  async function series(control) {
+    const file = path.join(logDir, `${control ? "control" : "ref"}.log`);
     const args = ["--seed", String(seeds[0]), "--win-score", "1", "--vs-ai", "2", "--keep-alive", "--log", file];
-    await withServer(port, args, async (join) => {
+    await withServer(args, async (join, srv) => {
       for (let i = 0; i < matches; i++) {
         if (i) await sleep(400);
         if (control) await playWithoutAiming(join);
-        else await playReference(port);
+        else await playReference(srv.port);
       }
       // A fresh, silent connection should still get the first seat.
       if (!control) {
@@ -500,9 +561,9 @@ async function testExampleAgentVsServerAiAndKeepAlive() {
     }).length;
   }
   try {
-    const control = await series(41973, true);
+    const control = await series(true);
     check(!passes(control), `FIRE 0 1 passed the aim threshold: ${control}/${matches}`);
-    const wins = await series(41994, false);
+    const wins = await series(false);
     check(passes(wins), `reference agent won ${wins}/${matches}, expected at least 4`);
     console.log(`[ok] --vs-ai 2 wins: reference ${wins}/${matches}, FIRE 0 1 ${control}/${matches}, --keep-alive and --log passed`);
   } finally {
@@ -514,15 +575,13 @@ async function testExampleAgentVsServerAiAndKeepAlive() {
 // so a different wind or skyline cannot bring that stall back unnoticed.
 async function testBlockedThrows() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qbarrage-aim-"));
-  const port = 41974;
   let longest = 0, wins = 0;
   try {
     for (let seed = 2001; seed <= 2060; seed++) {
       const file = path.join(dir, seed + ".log");
       const args = ["--seed", String(seed), "--vs-ai", "3", "--log", file];
-      await withServer(port, args, async (_, srv) => {
-        await playReference(port);
-        // Wait for the listener to close before reusing its port.
+      await withServer(args, async (_, srv) => {
+        await playReference(srv.port);
         for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
         check(srv.proc.exitCode === 0, `seed ${seed} did not exit cleanly`);
       });
@@ -596,11 +655,11 @@ async function testArenaBench() {
 }
 
 // Runs one server and hands out clients; everything is closed at the end.
-async function withServer(port, args, fn) {
-  const srv = await startServer(["--serve", String(port), ...args]);
+async function withServer(args, fn) {
+  const srv = await startServer(args);
   const all = [];
   const join = async (first = "", opts = {}) => {
-    const c = new LineClient(port);
+    const c = new LineClient(srv.port);
     all.push(c);
     await c.connect();
     if (first) c.sendRaw(first + "\n");
@@ -611,7 +670,8 @@ async function withServer(port, args, fn) {
     await fn(join, srv);
   } finally {
     all.forEach((c) => c.close());
-    srv.proc.kill();
+    if (srv.proc.exitCode === null && srv.proc.signalCode === null) srv.proc.kill();
+    await waitForExit(srv.proc);
   }
 }
 
@@ -619,16 +679,18 @@ async function testLogTrouble() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qbarrage-log-"));
   try {
     // A log that cannot be opened is reported before anyone connects
-    const bad = spawn(NETPLAY, ["--serve", "41981", "--log", path.join(dir, "missing", "a.log")], { stdio: ["ignore", "pipe", "pipe"] });
+    const badPort = await freePort();
+    const bad = spawn(NETPLAY, ["--serve", String(badPort), "--log", path.join(dir, "missing", "a.log")], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     bad.stdout.on("data", (d) => (out += d));
     const code = await Promise.race([new Promise((r) => bad.on("exit", r)), sleep(4000).then(() => "still running")]);
     bad.kill();
+    await waitForExit(bad);
     check(code === 1 && out.includes("ERROR: cannot write the log file"), `unusable log at start: exit ${code}, ${out}`);
 
     // A log that fails later is switched off, and the match goes on
     const file = path.join(dir, "b.log");
-    await withServer(41982, ["--seed", "42", "--log", file], async (join, srv) => {
+    await withServer(["--seed", "42", "--log", file], async (join, srv) => {
       const p1 = await join("PLAY", { wait: "SEAT 1" });
       const p2 = await join("PLAY", { wait: "SEAT 2" });
       await p1.waitFor((l) => l === "TURN 1", "first turn");
@@ -648,7 +710,7 @@ async function testLogTrouble() {
 }
 
 async function testRateLimitSparesThrows() {
-  await withServer(41983, ["--seed", "42"], async (join) => {
+  await withServer(["--seed", "42"], async (join) => {
     const p1 = await join("PLAY", { wait: "SEAT 1" });
     const p2 = await join("PLAY", { wait: "SEAT 2" });
     await p1.waitFor((l) => l === "TURN 1", "first turn");
@@ -702,7 +764,7 @@ async function testAgentRetries() {
 }
 
 async function testQuickWatcherIsNotSeated() {
-  await withServer(41984, ["--seat-wait", "0", "--vs-ai", "1"], async (join) => {
+  await withServer(["--seat-wait", "0", "--vs-ai", "1"], async (join) => {
     const w = await join("");
     await sleep(60);
     w.sendRaw("WATCH\n");
@@ -714,7 +776,7 @@ async function testQuickWatcherIsNotSeated() {
 }
 
 async function testFullHouse() {
-  await withServer(41985, ["--seat-wait", "30"], async (join) => {
+  await withServer(["--seat-wait", "30"], async (join) => {
     for (let i = 0; i < 6; i++) await join("WATCH", { wait: "SPEC" });
     await join("PLAY", { wait: "SEAT 1" });
     await join("PLAY", { wait: "SEAT 2" });
@@ -735,7 +797,7 @@ async function testKeepAliveQueue() {
   let inconclusive = 0;
   for (let round = 0; ; round++) {
     let verdict = "";
-    await withServer(41986, ["--vs-ai", "1", "--win-score", "1", "--keep-alive", "--seat-wait", "60", "--seed", "42"], async (join) => {
+    await withServer(["--vs-ai", "1", "--win-score", "1", "--keep-alive", "--seat-wait", "60", "--seed", "42"], async (join) => {
       const p = await join("PLAY", { wait: "SEAT 1" });
       const next = await join("");
       await next.waitFor((l) => l === "HELLO qbarrage 1", "next player connected");
@@ -756,7 +818,7 @@ async function testKeepAliveQueue() {
 
 async function testMatchEndGoodbyes() {
   // Without --keep-alive an undecided connection still gets its goodbye
-  await withServer(41989, ["--vs-ai", "1", "--win-score", "1", "--seat-wait", "60", "--seed", "42"], async (join, srv) => {
+  await withServer(["--vs-ai", "1", "--win-score", "1", "--seat-wait", "60", "--seed", "42"], async (join, srv) => {
     const p = await join("PLAY", { wait: "SEAT 1" });
     const idle = await join("");
     await p.waitFor((l) => l === "TURN 1", "match");
@@ -773,7 +835,7 @@ async function testMatchEndGoodbyes() {
 
 async function testMatchEndWatcher() {
   // A watcher who decides while a match ends is not seated by the next one
-  await withServer(41990, ["--vs-ai", "1", "--win-score", "1", "--keep-alive", "--seat-wait", "0", "--seed", "42"], async (join) => {
+  await withServer(["--vs-ai", "1", "--win-score", "1", "--keep-alive", "--seat-wait", "0", "--seed", "42"], async (join) => {
     const p = await join("PLAY", { wait: "SEAT 1" });
     await p.waitFor((l) => l === "TURN 1", "match");
     const w = await join("");
@@ -788,7 +850,7 @@ async function testMatchEndWatcher() {
 }
 
 async function testNameLeavesWithPlayer() {
-  await withServer(41987, ["--win-score", "1", "--seed", "42"], async (join) => {
+  await withServer(["--win-score", "1", "--seed", "42"], async (join) => {
     const ann = await join("NAME Ann", { wait: "INFO P1 IS Ann" });
     ann.sendRaw("QUIT\n");
     await ann.until(() => ann.closed, "Ann leaves before the match");
@@ -805,7 +867,7 @@ async function testNameLeavesWithPlayer() {
 }
 
 async function testLongBurst() {
-  await withServer(41988, ["--seat-wait", "30"], async (join) => {
+  await withServer(["--seat-wait", "30"], async (join) => {
     const c = await join("PLAY", { wait: "SEAT 1" });
     c.sendRaw(("x".repeat(3000) + "\n").repeat(6) + "PING\n");
     await c.waitFor((l) => l === "PONG", "the end of an 18 KB burst is still read");
@@ -815,7 +877,7 @@ async function testLongBurst() {
 }
 
 async function testWebPageIsNotAPlayer() {
-  await withServer(41971, ["--seat-wait", "30"], async (join) => {
+  await withServer(["--seat-wait", "30"], async (join) => {
     const web = await join("");
     web.sendRaw("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\n\r\n\nPLAY\nSAY hello from a page\n");
     await web.until(() => web.closed, "a web request is closed");
@@ -831,7 +893,7 @@ async function testWebPageIsNotAPlayer() {
 }
 
 async function testFloodIsClosed() {
-  await withServer(41972, ["--seat-wait", "30"], async (join) => {
+  await withServer(["--seat-wait", "30"], async (join) => {
     const p1 = await join("PLAY", { wait: "SEAT 1" });
     const f = await join("");
     f.sendRaw("\n".repeat(20000));
@@ -844,7 +906,7 @@ async function testFloodIsClosed() {
 }
 
 async function testAbsentPlayers() {
-  await withServer(41991, ["--turn-timeout", "1", "--keep-alive"], async (join) => {
+  await withServer(["--turn-timeout", "1", "--keep-alive"], async (join) => {
     const p1 = await join("PLAY", { wait: "SEAT 1" });
     const p2 = await join("PLAY", { wait: "SEAT 2" });
     await p1.waitFor((l) => l === "BYE player 1 is away", "three forfeits end the match", 15000);
@@ -852,7 +914,7 @@ async function testAbsentPlayers() {
     check(p2.all.filter((l) => l === "INFO P1 FORFEITED TURN (TIMEOUT)").length === 3, "after exactly three");
     await join("PLAY", { wait: "SEAT 1" });
   });
-  await withServer(41979, ["--lobby-wait", "1", "--seat-wait", "2"], async (join) => {
+  await withServer(["--lobby-wait", "1", "--seat-wait", "2"], async (join) => {
     const quiet = await join("");
     const seated = await quiet.waitFor((l) => l === "SEAT 1", "silence takes a seat").then(() => Date.now());
     await quiet.waitFor((l) => l.startsWith("BYE nobody came"), "and is let go later");
@@ -888,11 +950,11 @@ async function testTurnGap() {
   await assert.rejects(execFileAsync(process.execPath, ["test/turn_gap.mjs", "localhost", "65536"]),
     (error) => error.code === 2 && error.stderr.includes("Usage"));
   assert.throws(() => timingTrace()(Buffer.alloc(1024 * 1024 + 1), 0), /exceeds/);
-  await withServer(41998, ["--vs-ai", "2", "--seed", "4242"], async () => {
+  await withServer(["--vs-ai", "2", "--seed", "4242"], async (_join, srv) => {
     const ready = Promise.withResolvers();
     const [live] = await Promise.all([
-      watchTiming("127.0.0.1", 41998, ready.resolve),
-      ready.promise.then(() => playReference(41998)),
+      watchTiming("127.0.0.1", srv.port, ready.resolve),
+      ready.promise.then(() => playReference(srv.port)),
     ]);
     assert.equal(live.throws.at(-1).end, "match");
     assert.ok(live.throws.some((t) => t.end === "round"));
@@ -906,8 +968,9 @@ async function testTurnGap() {
 // Local TCP proxy that intentionally fragments every server->client write into
 // fixed chunkSize-byte segments, proving clients still parse coalesced server
 // writes cleanly under arbitrary TCP byte-stream segmentation.
-async function withChunkingProxy(targetPort, proxyPort, chunkSize, fn) {
+async function withChunkingProxy(targetPort, chunkSize, fn) {
   const openSockets = new Set();
+  const proxyPort = await freePort();
   const proxy = net.createServer((clientSock) => {
     openSockets.add(clientSock);
     const upstream = net.createConnection({ host: "127.0.0.1", port: targetPort });
@@ -937,7 +1000,7 @@ async function withChunkingProxy(targetPort, proxyPort, chunkSize, fn) {
     proxy.listen(proxyPort, "127.0.0.1", resolve);
   });
   try {
-    return await fn();
+    return await fn(proxyPort);
   } finally {
     for (const s of openSockets) s.destroy();
     await new Promise((resolve) => proxy.close(resolve));
@@ -975,7 +1038,7 @@ async function testTickCoalescingAndFraming() {
 
   // 2. 2P duel (P1 vs P2) + spectator + late-joining spectator + RULES/MAP bursts:
   //    every burst, throw, late-join snapshot, and QUIT goodbye coalesces into one TCP data event.
-  await withServer(24955, ["--seed", "4242", "--win-score", "3"], async (join) => {
+  await withServer(["--seed", "4242", "--win-score", "3"], async (join) => {
     const p1 = await join("PLAY", { wait: "SEAT 1" });
     const p2 = await join("PLAY", { wait: "SEAT 2" });
     const spec = await join("WATCH", { wait: "SPEC" });
@@ -1046,13 +1109,13 @@ async function testTickCoalescingAndFraming() {
   // 3. Paired TCP arena (--arena 2 --vs-ai 2 --seed 7): 0 split throws across all 4 rounds,
   //    leg transitions, and final RESULT arena + RESULT verdict + BYE match complete.
   let arenaStats = null;
-  await withServer(24956, ["--arena", "2", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
+  await withServer(["--arena", "2", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
     const ready = Promise.withResolvers();
     const specRaw = await join("WATCH", { wait: "SPEC" });
     const [live] = await Promise.all([
-      watchTiming("127.0.0.1", 24956, ready.resolve),
+      watchTiming("127.0.0.1", srv.port, ready.resolve),
       ready.promise.then(() =>
-        execFileAsync(process.execPath, ["tools/example-agent/agent.mjs", "127.0.0.1", "24956", "COALESCE-ARENA"], { timeout: 20000 })
+        execFileAsync(process.execPath, ["tools/example-agent/agent.mjs", "127.0.0.1", String(srv.port), "COALESCE-ARENA"], { timeout: 20000 })
       ),
     ]);
     await specRaw.waitFor((l) => l === "BYE match complete", "arena spec BYE", 10000);
@@ -1071,12 +1134,12 @@ async function testTickCoalescingAndFraming() {
 
   // 4. Fragmented client reads (1-byte and 3-byte TCP chunking proxy) against coalesced server:
   //    both tools/example-agent/agent.mjs and built-in NETPLAY --bot complete with zero protocol errors.
-  for (const [srvPort, proxyPort, chunkSize, label, useBot] of [
-    [24953, 24954, 1, "1-byte proxy + agent.mjs", false],
-    [24957, 24958, 3, "3-byte proxy + netplay --bot", true],
+  for (const [chunkSize, label, useBot] of [
+    [1, "1-byte proxy + agent.mjs", false],
+    [3, "3-byte proxy + netplay --bot", true],
   ]) {
-    await withServer(srvPort, ["--vs-ai", "2", "--seed", "4242"], async (_join, srv) => {
-      await withChunkingProxy(srvPort, proxyPort, chunkSize, async () => {
+    await withServer(["--vs-ai", "2", "--seed", "4242"], async (_join, srv) => {
+      await withChunkingProxy(srv.port, chunkSize, async (proxyPort) => {
         if (!useBot) {
           const { stdout } = await execFileAsync(
             process.execPath,
@@ -1102,16 +1165,16 @@ async function testTickCoalescingAndFraming() {
   //    a paused spectator never stalls the match, healthy spectator still sees 0 split throws,
   //    and all 20 MAP replies (360 INFO lines) arrive complete and in exact order.
   let slowReaderStats = null;
-  await withServer(24959, ["--vs-ai", "2", "--seed", "4242"], async (join, srv) => {
+  await withServer(["--vs-ai", "2", "--seed", "4242"], async (join, srv) => {
     const stalled = await join("WATCH", { wait: "SPEC" });
     stalled.sock.pause(); // stop draining TCP receive buffer for the rest of the match
 
     const burster = await join("WATCH", { wait: "SPEC" });
     const ready = Promise.withResolvers();
-    const watchPromise = watchTiming("127.0.0.1", 24959, ready.resolve);
+    const watchPromise = watchTiming("127.0.0.1", srv.port, ready.resolve);
     await ready.promise;
 
-    const agentPromise = playReference(24959);
+    const agentPromise = playReference(srv.port);
     await burster.waitFor((l) => l === "TURN 1", "burster TURN 1");
     // Send 20 MAP commands in one burst (~25 KiB of INFO lines in one tick, under 30/s rate limit).
     burster.sendRaw("MAP\n".repeat(20));
@@ -1167,7 +1230,7 @@ async function testPuzzles() {
 
   async function replay(grid, a, p, expected) {
     assert.equal(grid.rows[a][p], expected);
-    await withServer(41969, ["--seed", String(grid.seed), "--vs-ai", "1", "--win-score", "1"], async join => {
+    await withServer(["--seed", String(grid.seed), "--vs-ai", "1", "--win-score", "1"], async join => {
       const client = await join("PLAY", { wait: "SEAT 1" });
       await client.waitFor(s => s === "TURN 1", "first throw");
       const snapshot = client.all.filter(s => /^(SEED|SKY|POS|WIND) /.test(s));
@@ -1336,9 +1399,8 @@ function replaySpectatorStream(rules, lines) {
 }
 
 async function testRulesAndReplay() {
-  const port = 41975;
   // 1. RULES reflects live CLI settings, does not claim a seat, and never sends RULE unasked.
-  await withServer(port, ["--seed", "3001", "--win-score", "2", "--turn-timeout", "45", "--seat-wait", "30"], async (join) => {
+  await withServer(["--seed", "3001", "--win-score", "2", "--turn-timeout", "45", "--seat-wait", "30"], async (join) => {
     const c = await join("");
     await c.waitFor((l) => l === "HELLO qbarrage 1", "rules HELLO");
     await sleep(60);
@@ -1361,7 +1423,7 @@ async function testRulesAndReplay() {
   let rules = null;
   const captures = [];
   for (const seed of seeds) {
-    await withServer(port, ["--seed", String(seed), "--vs-ai", "3"], async (join, srv) => {
+    await withServer(["--seed", String(seed), "--vs-ai", "3"], async (join, srv) => {
       const spec = await join("");
       await spec.waitFor((l) => l === "HELLO qbarrage 1", `seed ${seed} spec HELLO`);
       spec.sendRaw("RULES\n");
@@ -1371,7 +1433,7 @@ async function testRulesAndReplay() {
       else assert.deepEqual(parsed, rules, `RULES stayed consistent on seed ${seed}`);
       spec.sendRaw("WATCH\n");
       await spec.waitFor((l) => l === "SPEC", `seed ${seed} SPEC`);
-      await playReference(port);
+      await playReference(srv.port);
       await spec.waitFor((l) => l === "BYE match complete", `seed ${seed} spec BYE`, 10000);
       captures.push({ seed, lines: [...spec.all] });
       for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
@@ -1571,13 +1633,12 @@ async function testTcpArena() {
 
   // 2a. Known-good: reference agent on --arena 20 --vs-ai 2 --seed 7
   const runRef = async () => {
-    const port = 41960;
     let parsed, pairSnaps, srvOut;
-    await withServer(port, ["--arena", "20", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
+    await withServer(["--arena", "20", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
       const spec = await join("WATCH", { wait: "SPEC" });
       const { stdout } = await execFileAsync(
         process.execPath,
-        ["tools/example-agent/agent.mjs", "127.0.0.1", String(port), "REF-ARENA"],
+        ["tools/example-agent/agent.mjs", "127.0.0.1", String(srv.port), "REF-ARENA"],
         { timeout: 30000 }
       );
       check(stdout.includes("seated as player 1") && stdout.includes("seated as player 2"), `reference agent did not swap seats: ${stdout}`);
@@ -1600,9 +1661,8 @@ async function testTcpArena() {
 
   // 2b. Known-bad: FIRE 0 1 agent on --arena 20 --vs-ai 2 --seed 7
   const runBad = async () => {
-    const port = 41961;
     let parsed, pairSnaps;
-    await withServer(port, ["--arena", "20", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
+    await withServer(["--arena", "20", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
       const c = await join("NAME FIRE01", { wait: "SEAT 1" });
       let seat = 1;
       const seenSeats = new Set([1]);
@@ -1639,12 +1699,11 @@ async function testTcpArena() {
 
   // 3. Built-in --bot (tier 1) vs --vs-ai 3 on --arena 20 --seed 7 agrees with --bench 40 --t1 1 --t2 3 --seed 7
   const runBotAndBenchParity = async () => {
-    const port = 41962;
     let parsed;
     const benchPromise = execFileAsync(NETPLAY, ["--bench", "40", "--t1", "1", "--t2", "3", "--seed", "7"]);
-    await withServer(port, ["--arena", "20", "--vs-ai", "3", "--seed", "7"], async (join, srv) => {
+    await withServer(["--arena", "20", "--vs-ai", "3", "--seed", "7"], async (join, srv) => {
       const spec = await join("WATCH", { wait: "SPEC" });
-      const bot = spawn(NETPLAY, ["--bot", `127.0.0.1:${port}`, "--tier", "1"], { stdio: ["ignore", "pipe", "pipe"] });
+      const bot = spawn(NETPLAY, ["--bot", `127.0.0.1:${srv.port}`, "--tier", "1"], { stdio: ["ignore", "pipe", "pipe"] });
       let botOut = "";
       bot.stdout.on("data", (d) => (botOut += d.toString()));
       bot.stderr.on("data", (d) => (botOut += d.toString()));
@@ -1660,6 +1719,7 @@ async function testTcpArena() {
         assert.equal(parsed.verdict.verdict, "B_stronger");
       } finally {
         bot.kill();
+        await waitForExit(bot);
       }
     });
     const { stdout: benchOut } = await benchPromise;
@@ -1675,8 +1735,7 @@ async function testTcpArena() {
 
   // 4. Turn-timeout forfeit in arena mode (--arena 1 --turn-timeout 2)
   const runForfeit = async () => {
-    const port = 41963;
-    await withServer(port, ["--arena", "1", "--vs-ai", "2", "--seed", "7", "--turn-timeout", "2"], async (join, srv) => {
+    await withServer(["--arena", "1", "--vs-ai", "2", "--seed", "7", "--turn-timeout", "2"], async (join, srv) => {
       const silent = await join("PLAY", { wait: "SEAT 1" });
       await silent.waitFor((l) => l === "BYE match complete", "forfeit arena BYE", 12000);
       for (let i = 0; srv.proc.exitCode === null && i < 200; i++) await sleep(20);
@@ -1693,14 +1752,13 @@ async function testTcpArena() {
 
   // 5. Floor and ceiling reference rows (--ref-rows) on --arena and --bench
   const runRefRows = async () => {
-    const port = 41964;
     let parsed;
     const benchRefPromise = execFileAsync(NETPLAY, ["--bench", "10", "--t1", "1", "--t2", "2", "--seed", "7", "--ref-rows"], { timeout: 30000 });
-    await withServer(port, ["--arena", "6", "--vs-ai", "2", "--seed", "7", "--ref-rows"], async (join, srv) => {
+    await withServer(["--arena", "6", "--vs-ai", "2", "--seed", "7", "--ref-rows"], async (join, srv) => {
       const spec = await join("WATCH", { wait: "SPEC" });
       const { stdout } = await execFileAsync(
         process.execPath,
-        ["tools/example-agent/agent.mjs", "127.0.0.1", String(port), "REF-SCALE"],
+        ["tools/example-agent/agent.mjs", "127.0.0.1", String(srv.port), "REF-SCALE"],
         { timeout: 30000 }
       );
       check(stdout.includes("RESULT ref floor ") && stdout.includes("RESULT ref ceiling "), `agent did not log ref rows: ${stdout}`);
@@ -1733,7 +1791,7 @@ async function testTcpArena() {
   const runSequentialStop = async () => {
     // 6a. FIRE 0 1 vs tier 2 on --arena 30 --arena-stop must stop early on a completed pair boundary
     let badStopParsed;
-    await withServer(41965, ["--arena", "30", "--vs-ai", "2", "--seed", "7", "--arena-stop"], async (join, srv) => {
+    await withServer(["--arena", "30", "--vs-ai", "2", "--seed", "7", "--arena-stop"], async (join, srv) => {
       const c = await join("NAME STOPBAD", { wait: "SEAT 1" });
       let seat = 1;
       while (true) {
@@ -1762,11 +1820,11 @@ async function testTcpArena() {
 
     // 6b. Reference agent vs tier 2 on --arena 30 --arena-stop stops early with A_stronger
     let goodStopParsed;
-    await withServer(41966, ["--arena", "30", "--vs-ai", "2", "--seed", "7", "--arena-stop"], async (join, srv) => {
+    await withServer(["--arena", "30", "--vs-ai", "2", "--seed", "7", "--arena-stop"], async (join, srv) => {
       const spec = await join("WATCH", { wait: "SPEC" });
       const { stdout } = await execFileAsync(
         process.execPath,
-        ["tools/example-agent/agent.mjs", "127.0.0.1", "41966", "STOPGOOD"],
+        ["tools/example-agent/agent.mjs", "127.0.0.1", String(srv.port), "STOPGOOD"],
         { timeout: 30000 }
       );
       check(stdout.includes("RESULT stop pairs "), `agent did not log RESULT stop: ${stdout}`);
@@ -1781,9 +1839,9 @@ async function testTcpArena() {
 
     // 6c. Equal tiers (--bot --tier 2 vs --vs-ai 2 --arena 12 --arena-stop) must not falsely declare a winner
     let eqStopParsed;
-    await withServer(41967, ["--arena", "12", "--vs-ai", "2", "--seed", "7", "--arena-stop"], async (join, srv) => {
+    await withServer(["--arena", "12", "--vs-ai", "2", "--seed", "7", "--arena-stop"], async (join, srv) => {
       const spec = await join("WATCH", { wait: "SPEC" });
-      const bot = spawn(NETPLAY, ["--bot", "127.0.0.1:41967", "--tier", "2"], { stdio: ["ignore", "pipe", "pipe"] });
+      const bot = spawn(NETPLAY, ["--bot", `127.0.0.1:${srv.port}`, "--tier", "2"], { stdio: ["ignore", "pipe", "pipe"] });
       const botExit = new Promise((r) => bot.on("exit", r));
       try {
         await spec.waitFor((l) => l === "BYE match complete", "stop equal BYE", 30000);
@@ -1796,6 +1854,7 @@ async function testTcpArena() {
         assert.equal(eqStopParsed.verdict.verdict, "inconclusive");
       } finally {
         bot.kill();
+        await waitForExit(bot);
       }
     });
     return { badStopParsed, goodStopParsed, eqStopParsed };
@@ -1804,7 +1863,7 @@ async function testTcpArena() {
   // 7. Negative controls: premature QUIT fails closed (no partial verdict) + bad FIRE rejected without corrupting pair
   const runNegativeControls = async () => {
     // 7a. Premature QUIT mid-arena must NOT emit RESULT arena or RESULT verdict
-    await withServer(41968, ["--arena", "5", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
+    await withServer(["--arena", "5", "--vs-ai", "2", "--seed", "7"], async (join, srv) => {
       const spec = await join("WATCH", { wait: "SPEC" });
       const quitter = await join("NAME QUITTER", { wait: "SEAT 1" });
       await quitter.waitFor((l) => l === "TURN 1", "quitter TURN 1", 6000);
@@ -1872,8 +1931,8 @@ async function testTcpArena() {
 
 async function main() {
   await testPuzzles();
-  // Each suite owns its port and server process; bound concurrency so 2-vCPU CI
-  // runners do not starve server startup timers.
+  // Each suite starts its own server on an OS-assigned free port; bound concurrency
+  // so 2-vCPU CI runners do not starve server startup timers.
   const suites = [
     testPolicy,
     testTurnGap,
