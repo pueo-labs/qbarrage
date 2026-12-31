@@ -18,7 +18,7 @@ Each answer is the win nearest a common starting guess of 45 degrees and power 9
 - **Wide** cards 2, 4, 7 and 10 have a four-by-four winning square. The answer nearest 45 90 can be right on the edge. Try 12 98 on card 7 instead. Changing either number or both by one still wins.
 - **Narrow** cards 3 and 8 each have exactly one win. Both need full power. Aiming higher does not always help.
 - **Split** cards 1, 5, 6 and 9 have more than one region. Two wins belong together if there is a path of winning cells between them moving one unit at a time along a single axis. Diagonal contact alone does not count.
-- **Splash** on card 5 lands at 537,84 on the roof. The rival's center is 526,93. The squared distance is 202, inside the radius of 16. Compare 57 97. Try 90 1 for a self-hit on the same seed. On card 7, 13 92 splashes at 532,144, exactly 15 pixels from the rival’s center.
+- **Splash** on card 5 lands at 537,84 on the roof. The rival's center is 526,93. The squared distance is 202, inside the radius of 16. Compare 57 97. Try 90 1 for a self-hit on the same seed. On card 7, 13 92 splashes at 532,144, exactly 15 pixels from the rival's center.
 
 ## How the set was picked
 

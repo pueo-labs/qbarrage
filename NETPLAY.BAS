@@ -114,10 +114,11 @@ DIM SHARED ttyH AS LONG, escSkip AS INTEGER, shiftOn AS INTEGER
 CHDIR _STARTDIR$
 
 DIM puzzlePair(1 TO 2) AS LONG
+DIM puzzleSeat AS INTEGER, seatVal AS LONG
 DIM mode AS STRING, portNum AS LONG, joinSpec AS STRING
 DIM policy AS INTEGER, botTier AS INTEGER, benchRounds AS INTEGER
 DIM benchT1 AS INTEGER, benchT2 AS INTEGER
-mode = "help": portNum = 4000: policy = POL_LOOPBACK
+mode = "help": portNum = 4000: policy = POL_LOOPBACK: puzzleSeat = 1
 winScore = DEFAULT_WINSCORE: turnTimeout = DEFAULT_TURNTIMEOUT: vsAiTier = 0: botTier = 2
 keepAlive = 0: logPath = "": ansiMode = 0: seatWait = 3.0#: lobbyWait = 900.0#
 inMode = IN_KEYS: inPath = ""
@@ -146,6 +147,11 @@ DO WHILE i <= _COMMANDCOUNT
         IF NOT ReadInts%(COMMAND$(i + 1) + " " + COMMAND$(i + 2), 2, puzzlePair()) THEN PRINT "Invalid puzzle guess": SYSTEM 2
         IF puzzlePair(1) < 0 OR puzzlePair(1) > 90 OR puzzlePair(2) < 1 OR puzzlePair(2) > 100 THEN PRINT "Use angle 0..90, power 1..100": SYSTEM 2
         i = i + 2: mode = "puzzle"
+    ELSEIF arg = "--seat" THEN
+        IF i + 1 > _COMMANDCOUNT THEN PRINT "Seat needs 1 or 2": SYSTEM 2
+        IF NOT ParseIntStrict%(COMMAND$(i + 1), seatVal) THEN PRINT "Seat must be 1 or 2": SYSTEM 2
+        IF seatVal <> 1 AND seatVal <> 2 THEN PRINT "Seat must be 1 or 2": SYSTEM 2
+        i = i + 1: puzzleSeat = CINT(seatVal)
     ELSEIF arg = "--bench" THEN
         mode = "bench"
         IF i < _COMMANDCOUNT AND LEFT$(COMMAND$(i + 1), 1) <> "-" THEN
@@ -246,7 +252,7 @@ SELECT CASE mode
     CASE "bot"
         RunClient joinSpec, 1, botTier
     CASE "puzzle"
-        PuzzleMap CINT(puzzlePair(1)), CINT(puzzlePair(2))
+        PuzzleMap CINT(puzzlePair(1)), CINT(puzzlePair(2)), puzzleSeat
     CASE "bench"
         RunArenaBench benchRounds, benchT1, benchT2
     CASE ELSE
@@ -265,7 +271,7 @@ SUB PrintUsage
     PRINT "  netplay --join  host:port [--ansi|--amber] [--input file|--line-input]"
     PRINT "  netplay --watch host:port [--ansi|--amber] [--input file]"
     PRINT "  netplay --bot   host:port [--tier 1|2|3]"
-    PRINT "  netplay --puzzle angle power [--seed N]"
+    PRINT "  netplay --puzzle angle power [--seed N] [--seat 1|2]"
     PRINT "  netplay --bench [rounds] [--t1 1|2|3] [--t2 1|2|3] [--seed N] [--ref-rows]"
     PRINT "  netplay --test-policy"
 END SUB
@@ -1208,11 +1214,23 @@ SUB RestoreArenaSkyline
     wind = saveWind
 END SUB
 
-SUB PuzzleMap (guessA AS INTEGER, guessP AS INTEGER)
-    DIM a AS INTEGER, p AS INTEGER, i AS INTEGER, x AS INTEGER, y AS INTEGER
-    DIM what AS STRING, cell AS STRING, rowText AS STRING, hit AS INTEGER
-    DIM wins AS LONG, best AS LONG, delta AS LONG, bestA AS INTEGER, bestP AS INTEGER
-    DIM answer AS STRING
+SUB PuzzleMap (guessA AS INTEGER, guessP AS INTEGER, seat AS INTEGER)
+    DIM a AS INTEGER, p AS INTEGER, i AS INTEGER, j AS INTEGER, x AS INTEGER, y AS INTEGER
+    DIM opp AS INTEGER, dir AS INTEGER, hit AS INTEGER
+    DIM what AS STRING, cell AS STRING, rowText AS STRING, answer AS STRING
+    DIM wins AS LONG, best AS LONG, delta AS LONG, bestA AS INTEGER, bestP AS INTEGER, bestCell AS STRING
+    DIM guessX AS INTEGER, guessY AS INTEGER, guessCell AS STRING
+    DIM cntD AS LONG, cntS AS LONG, cntX AS LONG, cntSky AS LONG, cntOff AS LONG
+    DIM isWin(0 TO 90, 1 TO 100) AS _BYTE, vis(0 TO 90, 1 TO 100) AS _BYTE
+    DIM dp(0 TO 91, 0 TO 100) AS INTEGER
+    DIM m AS INTEGER, bestSq AS INTEGER, sqA AS INTEGER, sqP AS INTEGER
+    DIM qA(1 TO 9100) AS INTEGER, qP(1 TO 9100) AS INTEGER
+    DIM sp AS LONG, ca AS INTEGER, cp AS INTEGER
+    DIM regSz(1 TO 4550) AS INTEGER, regN AS INTEGER, sz AS INTEGER, keySz AS INTEGER
+    DIM regStr AS STRING, explain AS STRING, where AS STRING
+    DIM r2 AS LONG, relX AS LONG, dA AS LONG, dP AS LONG, dAS AS STRING, dPS AS STRING
+    opp = 3 - seat
+    IF seat = 1 THEN dir = 1 ELSE dir = -1
     SeedPrng matchSeed
     OpeningSkyline
     PRINT "SEED " + NumS$(matchSeed)
@@ -1223,32 +1241,144 @@ SUB PuzzleMap (guessA AS INTEGER, guessP AS INTEGER)
         PRINT "POS " + NumS$(i) + " " + NumS$(pX(i)) + " " + NumS$(pY(i))
     NEXT i
     PRINT "WIND " + NumS$(wind)
-    best = 20000
+    best = 30000
     FOR a = 0 TO 90
         rowText = ""
         FOR p = 1 TO 100
-            SimThrow 1, a, p, x, y, what, hit
-            SELECT CASE hit
-                CASE 2
-                    cell = "D"
-                    IF y < pY(2) + BOX_Y_MIN OR y > pY(2) + BOX_Y_MAX OR ABS(x - pX(2)) > BOX_HALF_W THEN cell = "S"
-                    wins = wins + 1
-                    delta = (a - guessA) * (a - guessA) + (p - guessP) * (p - guessP)
-                    IF delta < best THEN best = delta: bestA = a: bestP = p
-                CASE 1
-                    cell = "X"
-                CASE ELSE
-                    IF what = "SKY" THEN cell = "#" ELSE cell = "."
-            END SELECT
-            IF a = guessA AND p = guessP THEN answer = cell + " AT " + NumS$(x) + " " + NumS$(y)
+            SimThrow seat, a, p, x, y, what, hit
+            IF hit = opp THEN
+                cell = "D"
+                IF y < pY(opp) + BOX_Y_MIN OR y > pY(opp) + BOX_Y_MAX OR ABS(x - pX(opp)) > BOX_HALF_W THEN cell = "S"
+                IF cell = "D" THEN cntD = cntD + 1 ELSE cntS = cntS + 1
+                wins = wins + 1
+                isWin(a, p) = 1
+                delta = CLNG(a - guessA) * (a - guessA) + CLNG(p - guessP) * (p - guessP)
+                IF delta < best THEN best = delta: bestA = a: bestP = p: bestCell = cell
+            ELSEIF hit = seat THEN
+                cell = "X"
+                cntX = cntX + 1
+            ELSE
+                IF what = "SKY" THEN
+                    cell = "#"
+                    cntSky = cntSky + 1
+                ELSE
+                    cell = "."
+                    cntOff = cntOff + 1
+                END IF
+            END IF
+            IF a = guessA AND p = guessP THEN
+                guessX = x: guessY = y: guessCell = cell
+                answer = cell + " AT " + NumS$(x) + " " + NumS$(y)
+            END IF
             rowText = rowText + cell
         NEXT p
         PRINT "ARC " + NumS$(a) + " " + rowText
     NEXT a
-    PRINT "P1 | D direct  S splash  X self  # building  . off"
+    bestSq = 0: sqA = 0: sqP = 0
+    FOR a = 0 TO 90
+        FOR p = 1 TO 100
+            IF isWin(a, p) <> 0 THEN
+                m = dp(a, p)
+                IF dp(a, p - 1) < m THEN m = dp(a, p - 1)
+                IF dp(a + 1, p - 1) < m THEN m = dp(a + 1, p - 1)
+                dp(a + 1, p) = m + 1
+                IF dp(a + 1, p) > bestSq THEN bestSq = dp(a + 1, p): sqA = a: sqP = p
+            END IF
+        NEXT p
+    NEXT a
+    regN = 0
+    FOR a = 0 TO 90
+        FOR p = 1 TO 100
+            IF isWin(a, p) <> 0 AND vis(a, p) = 0 THEN
+                vis(a, p) = 1
+                sp = 1: qA(1) = a: qP(1) = p: sz = 0
+                DO WHILE sp > 0
+                    ca = qA(sp): cp = qP(sp): sp = sp - 1
+                    sz = sz + 1
+                    IF ca > 0 THEN
+                        IF isWin(ca - 1, cp) <> 0 AND vis(ca - 1, cp) = 0 THEN vis(ca - 1, cp) = 1: sp = sp + 1: qA(sp) = ca - 1: qP(sp) = cp
+                    END IF
+                    IF ca < 90 THEN
+                        IF isWin(ca + 1, cp) <> 0 AND vis(ca + 1, cp) = 0 THEN vis(ca + 1, cp) = 1: sp = sp + 1: qA(sp) = ca + 1: qP(sp) = cp
+                    END IF
+                    IF cp > 1 THEN
+                        IF isWin(ca, cp - 1) <> 0 AND vis(ca, cp - 1) = 0 THEN vis(ca, cp - 1) = 1: sp = sp + 1: qA(sp) = ca: qP(sp) = cp - 1
+                    END IF
+                    IF cp < 100 THEN
+                        IF isWin(ca, cp + 1) <> 0 AND vis(ca, cp + 1) = 0 THEN vis(ca, cp + 1) = 1: sp = sp + 1: qA(sp) = ca: qP(sp) = cp + 1
+                    END IF
+                LOOP
+                regN = regN + 1: regSz(regN) = sz
+            END IF
+        NEXT p
+    NEXT a
+    FOR i = 2 TO regN
+        keySz = regSz(i): j = i - 1
+        DO WHILE j >= 1
+            IF regSz(j) >= keySz THEN EXIT DO
+            regSz(j + 1) = regSz(j): j = j - 1
+        LOOP
+        regSz(j + 1) = keySz
+    NEXT i
+    IF regN = 0 THEN
+        regStr = "0"
+    ELSE
+        regStr = NumS$(regSz(1))
+        FOR i = 2 TO regN
+            regStr = regStr + "+" + NumS$(regSz(i))
+        NEXT i
+    END IF
+    IF guessCell = "D" THEN
+        explain = "direct hit on P" + NumS$(opp) + " at " + NumS$(guessX) + "," + NumS$(guessY)
+    ELSEIF guessCell = "S" THEN
+        r2 = CLNG(pX(opp) + SPLASH_DX - guessX) * (pX(opp) + SPLASH_DX - guessX) + CLNG(pY(opp) + SPLASH_DY - guessY) * (pY(opp) + SPLASH_DY - guessY)
+        explain = "splash hit on P" + NumS$(opp) + " at " + NumS$(guessX) + "," + NumS$(guessY) + " (r2=" + NumS$(r2) + " <= " + NumS$(CLNG(SPLASH_R) * SPLASH_R) + ")"
+    ELSEIF guessCell = "X" THEN
+        explain = "self-hit on P" + NumS$(seat) + " at " + NumS$(guessX) + "," + NumS$(guessY)
+    ELSEIF guessCell = "#" THEN
+        relX = CLNG(dir) * (guessX - pX(opp))
+        IF relX < -BOX_HALF_W THEN
+            where = "short of P" + NumS$(opp)
+        ELSEIF relX > BOX_HALF_W THEN
+            where = "past P" + NumS$(opp)
+        ELSE
+            where = "below P" + NumS$(opp)
+        END IF
+        explain = "hit building " + where + " at " + NumS$(guessX) + "," + NumS$(guessY)
+    ELSE
+        IF guessX < 0 THEN
+            where = "off left"
+        ELSEIF guessX >= SCRW THEN
+            where = "off right"
+        ELSEIF guessY < 0 THEN
+            where = "below ground"
+        ELSE
+            where = "out of time"
+        END IF
+        explain = "flew " + where + " at " + NumS$(guessX) + "," + NumS$(guessY)
+    END IF
+    IF guessCell <> "D" AND guessCell <> "S" THEN
+        IF wins > 0 THEN
+            dA = bestA - guessA: dP = bestP - guessP
+            IF dA > 0 THEN dAS = "+" + NumS$(dA) ELSE dAS = NumS$(dA)
+            IF dP > 0 THEN dPS = "+" + NumS$(dP) ELSE dPS = NumS$(dP)
+            explain = explain + "; nearest win " + NumS$(bestA) + " " + NumS$(bestP) + " (" + bestCell + ", dA=" + dAS + " dP=" + dPS + ")"
+        ELSE
+            explain = explain + "; no winning opening throw on this skyline"
+        END IF
+    END IF
+    PRINT "P" + NumS$(seat) + " | D direct  S splash  X self  # building  . off"
     PRINT "GUESS " + NumS$(guessA) + " " + NumS$(guessP) + " " + answer
     PRINT "WINS " + NumS$(wins)
     IF wins > 0 THEN PRINT "NEAREST " + NumS$(bestA) + " " + NumS$(bestP)
+    PRINT "COUNTS D " + NumS$(cntD) + " S " + NumS$(cntS) + " X " + NumS$(cntX) + " # " + NumS$(cntSky) + " . " + NumS$(cntOff)
+    PRINT "REGIONS " + NumS$(regN) + " " + regStr
+    IF bestSq > 0 THEN
+        PRINT "SQUARE " + NumS$(bestSq) + " " + NumS$(sqA - bestSq + 1) + " " + NumS$(sqP - bestSq + 1)
+    ELSE
+        PRINT "SQUARE 0"
+    END IF
+    PRINT "EXPLAIN " + explain
 END SUB
 
 SUB StartServerRound
