@@ -33,6 +33,6 @@ After guessing, replace 45 and 90 below with your numbers. This local command op
 
     build/netplay --seed 1023 --puzzle 45 90
 
-Each ARC row starts with an angle. Its 100 symbols run from power 1 to 100. D means a direct hit, S a winning splash, X a self-hit, # a building and . a flight off the field. GUESS reports the impact coordinates. NEAREST minimizes the sum of squared angle and power differences. Ties go to the lower angle, then the lower power. Keep the [answer key](puzzle-key.md) separate until everyone has tried.
+Each ARC row starts with an angle. Its 100 symbols run from power 1 to 100. D means a direct hit, S a winning splash, X a self-hit, # a building and . a flight off the field. GUESS reports the impact coordinates. NEAREST minimizes the sum of squared angle and power differences. Ties go to the lower angle, then the lower power. COUNTS breaks down all 9,100 legal throws by outcome, REGIONS counts 4-connected winning islands by size, SQUARE gives the largest all-winning square side and its lower-left angle/power origin, and EXPLAIN says why your guess hit or missed and how far it was from the nearest win. Add `--seat 2` to inspect the right rooftop on the same untouched skyline. Keep the [answer key](puzzle-key.md) separate until everyone has tried.
 
 The [server rules](https://github.com/pueo-labs/qbarrage/blob/main/docs/protocol.md#throw-rules) give the exact launch and collision math.

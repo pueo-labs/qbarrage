@@ -2,7 +2,7 @@
 // Automated end-to-end TCP protocol, fragmentation, Telnet IAC, spectator,
 // malformed-input, policy, and bot-match test suite for NETPLAY.BAS.
 
-import { opening } from "./puzzle.mjs";
+import { analyzeGrid, opening } from "./puzzle.mjs";
 import net from "node:net";
 import assert from "node:assert/strict";
 import { checkCoalescedTrace, timingTrace, watchTiming } from "./turn_gap.mjs";
@@ -1199,9 +1199,91 @@ async function testTickCoalescingAndFraming() {
   );
 }
 
+function verifyGridAgainstRules(rules, grid) {
+  const sky = new Uint8Array(rules.w * rules.h);
+  const pos = { 1: { x: 0, y: 0 }, 2: { x: 0, y: 0 } };
+  let wind = 0;
+  for (const line of grid.snapshot) {
+    const parts = line.split(" ");
+    if (parts[0] === "SKY") {
+      const [bx, bw, bh] = parts.slice(1).map(Number);
+      for (let x = bx; x < bx + bw; x++) {
+        for (let y = 0; y < bh; y++) sky[y * rules.w + x] = 1;
+      }
+    } else if (parts[0] === "POS") {
+      pos[Number(parts[1])] = { x: Number(parts[2]), y: Number(parts[3]) };
+    } else if (parts[0] === "WIND") {
+      wind = Number(parts[1]);
+    }
+  }
+  const seat = grid.seat ?? 1;
+  const opp = 3 - seat;
+  const oppTag = `PLAYER ${opp}`;
+  const selfTag = `PLAYER ${seat}`;
+  for (let a = 0; a <= 90; a++) {
+    for (let p = 1; p <= 100; p++) {
+      const impact = simThrowFromRules(rules, sky, pos, wind, seat, a, p);
+      const [, xs, ys, what] = impact.match(/^IMPACT (-?\d+) (-?\d+) (.+)$/);
+      const x = Number(xs), y = Number(ys);
+      let expected;
+      if (what === oppTag) {
+        const direct =
+          x >= pos[opp].x - rules.boxHalfW && x <= pos[opp].x + rules.boxHalfW &&
+          y >= pos[opp].y + rules.boxYMin && y <= pos[opp].y + rules.boxYMax;
+        expected = direct ? "D" : "S";
+      } else if (what === selfTag) {
+        expected = "X";
+      } else if (what === "SKY") {
+        expected = "#";
+      } else {
+        expected = ".";
+      }
+      assert.equal(
+        grid.rows[a][p],
+        expected,
+        `seed ${grid.seed} seat ${seat} (${a},${p}): BASIC=${grid.rows[a][p]} vs RULES=${expected} (${impact})`
+      );
+    }
+  }
+}
+
 // Cross-check published cards with untouched starts, then play their answers.
 // Each shot has a separate server so a previous crater cannot affect it.
 async function testPuzzles() {
+  // 1. Planted negative controls on 4-connected region & square-tolerance math.
+  {
+    const blank = () => Array.from({ length: 91 }, () => Array(100).fill("#"));
+    const toRows = (g) => g.map((r) => r.join(""));
+
+    // Diagonal-only wins must remain 2 disconnected regions, never 1.
+    const diag = blank();
+    diag[10][9] = "D"; diag[11][10] = "S";
+    const rDiag = analyzeGrid(toRows(diag));
+    assert.deepEqual(rDiag.sizes, [1, 1]);
+    assert.equal(rDiag.largest, 1);
+
+    // Single isolated win cannot be reported as forgiving (square side = 1).
+    const single = blank();
+    single[40][50] = "D";
+    const rSingle = analyzeGrid(toRows(single));
+    assert.deepEqual(rSingle.sizes, [1]);
+    assert.equal(rSingle.largest, 1);
+    assert.deepEqual(rSingle.squareOrigin, [40, 51]);
+
+    // A 5x5 all-winning block guarantees +/-2 tolerance around center (22, 52);
+    // punching 1 interior hole drops largest square strictly below 5.
+    const sq5 = blank();
+    for (let a = 20; a <= 24; a++) for (let p = 50; p <= 54; p++) sq5[a][p - 1] = "D";
+    const rSq5 = analyzeGrid(toRows(sq5));
+    assert.equal(rSq5.largest, 5);
+    assert.deepEqual(rSq5.sizes, [25]);
+    assert.deepEqual(rSq5.squareOrigin, [20, 50]);
+    sq5[22][51] = "#";
+    const rHoled = analyzeGrid(toRows(sq5));
+    assert.equal(rHoled.largest, 2);
+    assert.deepEqual(rHoled.sizes, [24]);
+  }
+
   const docs = name => fs.readFileSync(new URL("../docs/" + name, import.meta.url), "utf8");
   const cards = name => docs(name).split(/\r?\n/).filter(s => /^\| \d+ /.test(s))
     .map(s => s.slice(2, -2).split(" | "));
@@ -1211,8 +1293,13 @@ async function testPuzzles() {
   assert.equal(questions.length, 10);
   assert.equal(answers.length, 10);
   assert.equal(new Set(questions.map(q => q[1])).size, 10);
-  for (const args of [[], ["0"], ["-1", "50"], ["91", "1"], ["0", "0"], ["90", "101"], ["1a", "2"]]) {
-    assert.throws(() => execFileSync(NETPLAY, ["--puzzle", ...args], { stdio: "ignore" }), { status: 2 });
+  for (const args of [
+    ["--puzzle"], ["--puzzle", "0"], ["--puzzle", "-1", "50"], ["--puzzle", "91", "1"],
+    ["--puzzle", "0", "0"], ["--puzzle", "90", "101"], ["--puzzle", "1a", "2"],
+    ["--puzzle", "45", "90", "--seat"], ["--puzzle", "45", "90", "--seat", "0"],
+    ["--puzzle", "45", "90", "--seat", "3"], ["--puzzle", "45", "90", "--seat", "x"],
+  ]) {
+    assert.throws(() => execFileSync(NETPLAY, args, { stdio: "ignore" }), { status: 2 });
   }
   const grids = new Map();
   const start = Date.now();
@@ -1226,7 +1313,62 @@ async function testPuzzles() {
   assert.equal(all.filter(g => g.wins.length).length, 25);
   assert.equal(Math.max(...all.map(g => g.largest)), 4);
   assert.deepEqual(all.slice(5, 15).map(g => g.wins.length), [38, 0, 20, 0, 0, 7, 184, 3, 0, 155]);
-  console.log("[ok] 32 fresh opening grids, 291200 throws in " + (Date.now() - start) + " ms");
+  // Zero-win skyline check (seed 1007 has 0 winning opening throws).
+  assert.equal(grids.get(1007).wins.length, 0);
+  assert.equal(grids.get(1007).largest, 0);
+  assert.equal(grids.get(1007).sizes.length, 0);
+  console.log("[ok] 32 fresh opening grids, 291200 throws + BASIC REGIONS/SQUARE/COUNTS/EXPLAIN in " + (Date.now() - start) + " ms");
+
+  // 2. Independent RULES-driven closed-form solver cross-verification across all 10 cards (91,000 throws)
+  //    + seat 2 (9,100 throws) + fail-closed planted 1-cell corruption control.
+  let rules = null;
+  await withServer(["--seed", "1001", "--vs-ai", "1"], async (join) => {
+    const spec = await join("WATCH", { wait: "SPEC" });
+    spec.sendRaw("RULES\n");
+    await spec.waitFor(s => s === "RULE end", "puzzle RULES");
+    rules = parseRulesLines(spec.all);
+  });
+  const verifyStart = Date.now();
+  const cardRoofStrips = new Set();
+  let wideCount = 0, narrowCount = 0, splitCount = 0;
+  for (const q of questions) {
+    const grid = grids.get(Number(q[1]));
+    cardRoofStrips.add(grid.snapshot.filter(s => s.startsWith("SKY ")).join("|"));
+    verifyGridAgainstRules(rules, grid);
+    if (grid.largest >= 4) wideCount++;
+    if (grid.wins.length === 1) {
+      narrowCount++;
+      const [wa, wp] = grid.wins[0];
+      for (const [da, dp] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const na = wa + da, np = wp + dp;
+        if (na >= 0 && na <= 90 && np >= 1 && np <= 100) {
+          assert.ok(!"DS".includes(grid.rows[na][np]), `narrow card ${grid.seed} has winning neighbor (${na},${np})`);
+        }
+      }
+    }
+    if (grid.sizes.length >= 2) splitCount++;
+  }
+  assert.equal(cardRoofStrips.size, 10, "curated puzzle cards must have 10 distinct skylines");
+  assert.ok(wideCount >= 2 && narrowCount >= 2 && splitCount >= 2, `class counts too small: wide=${wideCount} narrow=${narrowCount} split=${splitCount}`);
+
+  // Seat 2 full 9,100-throw verification on seed 1001.
+  const seat2Grid = opening(NETPLAY, 1001, 45, 90, 2);
+  assert.deepEqual(seat2Grid.snapshot, grids.get(1001).snapshot);
+  verifyGridAgainstRules(rules, seat2Grid);
+
+  // Fail-closed control: flipping 1 of 9,100 cells must throw in verifyGridAgainstRules.
+  const corrupted = { ...seat2Grid, rows: seat2Grid.rows.slice() };
+  const orig = corrupted.rows[45][90];
+  corrupted.rows[45] = corrupted.rows[45].slice(0, 90) + (orig === "D" ? "#" : "D") + corrupted.rows[45].slice(91);
+  assert.throws(() => verifyGridAgainstRules(rules, corrupted), /BASIC=.*vs RULES=/);
+
+  // Verify EXPLAIN covers all 5 outcomes (D, S, X, #, .).
+  assert.ok(opening(NETPLAY, 1001, 12, 98).explain.startsWith("direct hit on P2 "));
+  assert.ok(opening(NETPLAY, 1005, 56, 97).explain.includes("splash hit on P2 ") && opening(NETPLAY, 1005, 56, 97).explain.includes("r2=202"));
+  assert.ok(opening(NETPLAY, 1005, 90, 1).explain.startsWith("self-hit on P1 "));
+  assert.ok(opening(NETPLAY, 1023, 63, 77).explain.startsWith("hit building "));
+  assert.ok(opening(NETPLAY, 1003, 45, 90).explain.startsWith("flew "));
+  console.log(`[ok] 100100 throws (10 cards + seat 2) bit-exact vs RULES solver in ${Date.now() - verifyStart} ms; classes wide=${wideCount} narrow=${narrowCount} split=${splitCount}; planted controls caught`);
 
   async function replay(grid, a, p, expected) {
     assert.equal(grid.rows[a][p], expected);
